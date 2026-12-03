@@ -353,8 +353,9 @@ export function RoomScheduleBoard({
                     type="number"
                     min={1}
                     max={100}
+                    placeholder="10"
                     className="h-7 w-16 text-center text-xs font-extrabold border-neutral-300 bg-white text-[#141213] dark:border-[#3A3035] dark:bg-[#221D20] dark:text-white"
-                    value={editingRoomCapacity ?? currentRoom.capacity}
+                    value={(editingRoomCapacity ?? currentRoom.capacity) || ''}
                     onChange={(e) =>
                       setEditingRoomCapacity(Number(e.target.value))
                     }

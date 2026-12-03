@@ -140,7 +140,8 @@ export function CreateRoomDialog({
                 type="number"
                 min={1}
                 max={100}
-                value={capacity}
+                placeholder="10"
+                value={capacity || ''}
                 onChange={(e) => setCapacity(Number(e.target.value))}
                 className="font-extrabold border-neutral-300 bg-white text-[#141213] dark:border-[#3A3035] dark:bg-[#211C1F] dark:text-white"
                 required

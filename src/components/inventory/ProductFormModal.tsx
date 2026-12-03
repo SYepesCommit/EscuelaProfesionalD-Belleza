@@ -563,7 +563,8 @@ export function ProductFormModal({
                   type="number"
                   min={0}
                   step={500}
-                  value={priceCop}
+                  placeholder="0"
+                  value={priceCop || ''}
                   onChange={(e) => setPriceCop(Number(e.target.value))}
                   className="h-10 text-sm font-extrabold border-neutral-300 bg-white text-[#141213] dark:border-[#3A3035] dark:bg-[#161315] dark:text-white"
                   required
@@ -583,7 +584,8 @@ export function ProductFormModal({
                   type="number"
                   min={0}
                   step={500}
-                  value={costCop}
+                  placeholder="0"
+                  value={costCop || ''}
                   onChange={(e) => setCostCop(Number(e.target.value))}
                   className="h-10 text-sm font-bold border-neutral-300 bg-white text-[#141213] dark:border-[#3A3035] dark:bg-[#161315] dark:text-white"
                 />
@@ -631,7 +633,8 @@ export function ProductFormModal({
                 <Input
                   type="number"
                   min={0}
-                  value={stock}
+                  placeholder="0"
+                  value={stock || ''}
                   onChange={(e) => setStock(Number(e.target.value))}
                   className="h-10 text-base font-black border-neutral-300 bg-white text-[#141213] dark:border-[#3A3035] dark:bg-[#161315] dark:text-white"
                   required
@@ -645,7 +648,8 @@ export function ProductFormModal({
                 <Input
                   type="number"
                   min={1}
-                  value={baseCapacity}
+                  placeholder="1"
+                  value={baseCapacity || ''}
                   onChange={(e) => setBaseCapacity(Number(e.target.value))}
                   className="h-10 text-base font-black border-neutral-300 bg-white text-[#141213] dark:border-[#3A3035] dark:bg-[#161315] dark:text-white"
                   required
@@ -661,7 +665,8 @@ export function ProductFormModal({
                   type="number"
                   min={5}
                   max={90}
-                  value={alertPercent}
+                  placeholder="30"
+                  value={alertPercent || ''}
                   onChange={(e) => setAlertPercent(Number(e.target.value))}
                   className="h-10 text-base font-black border-[#141213] bg-white text-[#141213] dark:border-[#ECCCD9] dark:bg-[#161315] dark:text-[#ECCCD9]"
                   required

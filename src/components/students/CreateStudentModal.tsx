@@ -13,6 +13,7 @@ import {
   DollarSign,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ProgramPickerField } from './ProgramPickerField';
 
 interface CreateStudentModalProps {
   isOpen: boolean;
@@ -37,8 +38,7 @@ export function CreateStudentModal({
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
-  const [selectedProgramOption, setSelectedProgramOption] = useState('Cosmetología Integral');
-  const [customProgramName, setCustomProgramName] = useState('');
+  const [programName, setProgramName] = useState('Cosmetología Integral');
   const [pendingBalanceCop, setPendingBalanceCop] = useState(0);
   const [pendingBalanceReason, setPendingBalanceReason] = useState('');
   const [isBusy, setIsBusy] = useState(false);
@@ -46,18 +46,13 @@ export function CreateStudentModal({
 
   if (!isOpen) return null;
 
-  const resolvedProgram =
-    selectedProgramOption === '__CUSTOM__'
-      ? customProgramName.trim()
-      : selectedProgramOption.trim();
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsBusy(true);
     setErrorMessage(null);
 
-    if (selectedProgramOption === '__CUSTOM__' && !customProgramName.trim()) {
-      setErrorMessage('Por favor ingrese el nombre del nuevo programa académico');
+    if (!programName.trim()) {
+      setErrorMessage('Por favor ingrese o seleccione un programa académico');
       setIsBusy(false);
       return;
     }
@@ -68,7 +63,7 @@ export function CreateStudentModal({
         fullName: fullName.trim(),
         phone: phone.trim(),
         email: email.trim() || undefined,
-        programName: resolvedProgram,
+        programName: programName.trim(),
         pendingBalanceCop: Number(pendingBalanceCop) || 0,
         pendingBalanceReason: pendingBalanceReason.trim() || undefined,
       });
@@ -183,56 +178,8 @@ export function CreateStudentModal({
             </div>
           </div>
 
-          {/* Programa Académico */}
-          <div className="space-y-2">
-            <label className="text-xs font-medium text-neutral-700 dark:text-neutral-300 flex items-center justify-between">
-              <span className="flex items-center gap-1.5">
-                <GraduationCap className="h-3.5 w-3.5 text-neutral-400" />
-                <span>Programa Académico *</span>
-              </span>
-              <span className="text-[10px] text-neutral-400">
-                Seleccione o cree uno nuevo
-              </span>
-            </label>
-            <div className="relative">
-              <select
-                className="w-full rounded-xl border border-neutral-200 dark:border-white/10 bg-neutral-50/50 dark:bg-[#141213] px-3.5 py-2.5 text-xs font-semibold text-[#1A1A1A] dark:text-neutral-100 outline-none transition focus:border-[#232222] dark:focus:border-[#ECCCD9] focus:bg-white dark:focus:bg-[#1A1919]"
-                value={selectedProgramOption}
-                onChange={(e) => setSelectedProgramOption(e.target.value)}
-              >
-                <optgroup label="Programas Técnicos Oficiales EPB">
-                  <option value="Cosmetología Integral">Cosmetología Integral</option>
-                  <option value="Colorimetría Avanzada">Colorimetría Avanzada</option>
-                  <option value="Nail Art Profesional & Acrílicos">Nail Art Profesional & Acrílicos</option>
-                  <option value="Estilismo y Barbería">Estilismo y Barbería</option>
-                  <option value="Micropigmentación & Cejas">Micropigmentación & Cejas</option>
-                  <option value="Maquillaje Profesional & Social">Maquillaje Profesional & Social</option>
-                  <option value="Lifting, Pestañas Pelo a Pelo & Cejas">Lifting, Pestañas Pelo a Pelo & Cejas</option>
-                </optgroup>
-                <optgroup label="Nuevo / Diplomado / Taller">
-                  <option value="__CUSTOM__">+ Escribir otro programa nuevo...</option>
-                </optgroup>
-              </select>
-            </div>
-
-            {/* Input adicional si selecciona crear uno nuevo */}
-            {selectedProgramOption === '__CUSTOM__' && (
-              <div className="animate-in fade-in duration-150 space-y-1 pt-1">
-                <label className="text-[11px] font-bold text-[#7A1E46] dark:text-[#ECCCD9]">
-                  Nombre del Nuevo Programa o Diplomado:
-                </label>
-                <input
-                  type="text"
-                  required
-                  autoFocus
-                  placeholder="Ej: Diplomado en Peinados para Novias"
-                  value={customProgramName}
-                  onChange={(e) => setCustomProgramName(e.target.value)}
-                  className="w-full rounded-xl border-2 border-[#D9AFC2] bg-white dark:bg-[#141213] px-3.5 py-2 text-xs font-bold text-[#141213] dark:text-white outline-none focus:border-[#7A1E46]"
-                />
-              </div>
-            )}
-          </div>
+          {/* Programa Académico (Con botones para guardar y eliminar programas) */}
+          <ProgramPickerField value={programName} onChange={setProgramName} />
 
           {/* Saldo Académico Inicial */}
           <div className="space-y-3">
@@ -250,7 +197,7 @@ export function CreateStudentModal({
                   min={0}
                   step={10000}
                   placeholder="0"
-                  value={pendingBalanceCop}
+                  value={pendingBalanceCop || ''}
                   onChange={(e) => setPendingBalanceCop(Number(e.target.value))}
                   className="w-full rounded-xl border border-neutral-200 dark:border-white/10 bg-neutral-50/50 dark:bg-[#141213] pl-14 pr-3.5 py-2.5 text-xs font-bold text-[#1A1A1A] dark:text-neutral-100 outline-none transition focus:border-[#232222] dark:focus:border-[#ECCCD9] focus:bg-white dark:focus:bg-[#1A1919]"
                 />

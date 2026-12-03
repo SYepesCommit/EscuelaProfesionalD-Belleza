@@ -247,7 +247,7 @@ export function StaffMemberFormModal({
                   type="number"
                   min={0}
                   step={500}
-                  value={hourlyRateCop}
+                  value={hourlyRateCop || ''}
                   onChange={(e) => setHourlyRateCop(Number(e.target.value))}
                   className="mt-1 h-11 border-neutral-300 bg-white text-base font-extrabold text-[#141213] dark:border-[#3D3439] dark:bg-[#161315] dark:text-white"
                   placeholder="Ej: 28000"
@@ -264,7 +264,7 @@ export function StaffMemberFormModal({
                   min={0}
                   max={100}
                   step={0.5}
-                  value={commissionRatePct}
+                  value={commissionRatePct || ''}
                   onChange={(e) => setCommissionRatePct(Number(e.target.value))}
                   className="mt-1 h-11 border-neutral-300 bg-white text-sm font-bold text-[#141213] dark:border-[#3D3439] dark:bg-[#161315] dark:text-white"
                   placeholder="Ej: 5"

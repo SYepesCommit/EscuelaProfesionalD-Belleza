@@ -23,10 +23,12 @@ const createScheduleSchema = z.object({
       'WEEKLY_4',
       'CUSTOM_DAILY',
       'CUSTOM_WEEKLY',
+      'CUSTOM_DAYS',
     ])
     .optional()
     .default('SINGLE'),
   customRepeatCount: z.number().int().min(1).max(30).optional(),
+  repeatDaysOfWeek: z.array(z.number().int().min(0).max(6)).optional(),
   operatorUserId: z.string().min(1),
 });
 
@@ -53,7 +55,9 @@ const deleteScheduleSchema = z.object({
 
 function getDayOffsetsForRepeatMode(
   mode: ScheduleRepeatMode,
-  customRepeatCount?: number
+  baseStart: Date,
+  customRepeatCount?: number,
+  repeatDaysOfWeek?: number[]
 ): number[] {
   const safeCount = Math.min(30, Math.max(1, Math.round(customRepeatCount || 1)));
   switch (mode) {
@@ -67,6 +71,22 @@ function getDayOffsetsForRepeatMode(
       return Array.from({ length: safeCount }, (_, idx) => idx);
     case 'CUSTOM_WEEKLY':
       return Array.from({ length: safeCount }, (_, idx) => idx * 7);
+    case 'CUSTOM_DAYS': {
+      const daysSet = new Set(
+        repeatDaysOfWeek && repeatDaysOfWeek.length > 0
+          ? repeatDaysOfWeek
+          : [baseStart.getDay()]
+      );
+      const offsets: number[] = [];
+      for (let dayOffset = 0; dayOffset < 365 && offsets.length < safeCount; dayOffset++) {
+        const candidate = new Date(baseStart);
+        candidate.setDate(candidate.getDate() + dayOffset);
+        if (daysSet.has(candidate.getDay())) {
+          offsets.push(dayOffset);
+        }
+      }
+      return offsets.length > 0 ? offsets : [0];
+    }
     case 'SINGLE':
     default:
       return [0];
@@ -234,7 +254,9 @@ export async function POST(request: Request) {
 
     const offsets = getDayOffsetsForRepeatMode(
       data.repeatMode,
-      data.customRepeatCount
+      baseStart,
+      data.customRepeatCount,
+      data.repeatDaysOfWeek
     );
     const sessionsToCreate = offsets.map((dayOffset) => {
       const s = new Date(baseStart);

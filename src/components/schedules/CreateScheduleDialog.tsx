@@ -54,11 +54,22 @@ const TIME_BLOCK_PRESETS = [
   { label: 'Intensivo (08:00 - 16:00 / 8h)', start: '08:00', end: '16:00' },
 ];
 
-const REPEAT_OPTIONS: { key: ScheduleRepeatMode; label: string; desc: string }[] = [
-  { key: 'SINGLE', label: 'Solo este día', desc: '1 sesión única' },
-  { key: 'DAILY_3', label: '3 Días seguidos', desc: '3 sesiones consecutivas' },
-  { key: 'DAILY_5', label: '5 Días (Lun-Vie)', desc: '5 sesiones seguidas' },
-  { key: 'WEEKLY_4', label: '4 Semanas', desc: 'Mismo día por 4 semanas' },
+const WEEKDAY_BUTTONS: { day: number; short: string; label: string }[] = [
+  { day: 1, short: 'Lun', label: 'Lunes' },
+  { day: 2, short: 'Mar', label: 'Martes' },
+  { day: 3, short: 'Mié', label: 'Miércoles' },
+  { day: 4, short: 'Jue', label: 'Jueves' },
+  { day: 5, short: 'Vie', label: 'Viernes' },
+  { day: 6, short: 'Sáb', label: 'Sábado' },
+  { day: 0, short: 'Dom', label: 'Domingo' },
+];
+
+const WEEKDAY_PRESETS: { label: string; days: number[] }[] = [
+  { label: 'Lun y Mié', days: [1, 3] },
+  { label: 'Mar y Jue', days: [2, 4] },
+  { label: 'Lun, Mié y Vie', days: [1, 3, 5] },
+  { label: 'Lun a Vie', days: [1, 2, 3, 4, 5] },
+  { label: 'Solo Sábados', days: [6] },
 ];
 
 export function CreateScheduleDialog({
@@ -116,10 +127,12 @@ export function CreateScheduleDialog({
     return '12:00';
   });
 
-  const [repeatMode, setRepeatMode] = useState<ScheduleRepeatMode>('SINGLE');
   const [enableRepeat, setEnableRepeat] = useState<boolean>(false);
-  const [customRepeatCount, setCustomRepeatCount] = useState<number>(2);
-  const [customInterval, setCustomInterval] = useState<'DAILY' | 'WEEKLY'>('WEEKLY');
+  const [customRepeatCount, setCustomRepeatCount] = useState<number>(4);
+  const [repeatDaysOfWeek, setRepeatDaysOfWeek] = useState<number[]>(() => {
+    const d = new Date();
+    return [d.getDay()];
+  });
   const [maxStudents, setMaxStudents] = useState<number>(
     initialTemplate?.maxStudents || 15
   );
@@ -286,9 +299,7 @@ export function CreateScheduleDialog({
       return;
     }
 
-    const effectiveRepeatMode: ScheduleRepeatMode = enableRepeat ? repeatMode : 'SINGLE';
-    const isCustomRepeat =
-      effectiveRepeatMode === 'CUSTOM_DAILY' || effectiveRepeatMode === 'CUSTOM_WEEKLY';
+    const effectiveRepeatMode: ScheduleRepeatMode = enableRepeat ? 'CUSTOM_DAYS' : 'SINGLE';
 
     setIsSubmitting(true);
     try {
@@ -303,9 +314,10 @@ export function CreateScheduleDialog({
         studentIds: selectedStudents,
         notes: notes.trim() || undefined,
         repeatMode: effectiveRepeatMode,
-        customRepeatCount: isCustomRepeat
+        customRepeatCount: enableRepeat
           ? Math.min(30, Math.max(1, Number(customRepeatCount) || 1))
           : undefined,
+        repeatDaysOfWeek: enableRepeat ? repeatDaysOfWeek : undefined,
       });
       onClose();
     } catch (err) {
@@ -416,7 +428,8 @@ export function CreateScheduleDialog({
                   type="number"
                   min={1}
                   max={100}
-                  value={maxStudents}
+                  placeholder="10"
+                  value={maxStudents || ''}
                   onChange={(e) => setMaxStudents(Number(e.target.value))}
                   className="mt-1 h-10 font-black border-neutral-300 bg-white text-[#141213] dark:border-[#3A3035] dark:bg-[#161315] dark:text-white"
                   required
@@ -606,7 +619,7 @@ export function CreateScheduleDialog({
               </div>
             </div>
 
-            {/* Repetición Opcional (Solo si el usuario decide repetir la clase) */}
+            {/* Repetición Flexible y Opcional (Elegir cualquier combinación de días + cantidad de clases) */}
             <div className="pt-1 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E4BDD0] bg-white/80 px-3 py-2 dark:border-[#3A3035] dark:bg-[#161315]">
                 <label
@@ -614,11 +627,13 @@ export function CreateScheduleDialog({
                   className="flex items-center gap-2 text-xs font-bold text-[#141213] dark:text-[#ECCCD9] cursor-pointer"
                 >
                   <Repeat className="h-3.5 w-3.5" />
-                  <span>Repetir esta clase automáticamente (Opcional)</span>
+                  <span>Repetir esta clase en varios días (Opcional)</span>
                 </label>
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] font-medium text-neutral-500 dark:text-[#B8A8B0]">
-                    {enableRepeat ? 'Activado' : 'Solo 1 sesión'}
+                    {enableRepeat
+                      ? `${customRepeatCount} sesiones programadas`
+                      : 'Solo 1 sesión'}
                   </span>
                   <input
                     id="enable-repeat-toggle"
@@ -627,10 +642,9 @@ export function CreateScheduleDialog({
                     onChange={(e) => {
                       const checked = e.target.checked;
                       setEnableRepeat(checked);
-                      if (checked && repeatMode === 'SINGLE') {
-                        setRepeatMode(
-                          customInterval === 'DAILY' ? 'CUSTOM_DAILY' : 'CUSTOM_WEEKLY'
-                        );
+                      if (checked && repeatDaysOfWeek.length === 0 && classDate) {
+                        const d = new Date(`${classDate}T12:00:00`);
+                        setRepeatDaysOfWeek([d.getDay()]);
                       }
                     }}
                     className="h-4 w-4 accent-[#141213] cursor-pointer"
@@ -639,102 +653,117 @@ export function CreateScheduleDialog({
               </div>
 
               {enableRepeat && (
-                <div className="space-y-2.5 rounded-xl border border-[#E4BDD0] bg-white p-3 dark:border-[#3A3035] dark:bg-[#161315]">
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    {[
-                      {
-                        key: 'CUSTOM' as const,
-                        label: 'Cantidad Personalizada',
-                        desc: 'Elige cuántas clases',
-                      },
-                      ...REPEAT_OPTIONS.filter((o) => o.key !== 'SINGLE'),
-                    ].map((opt) => {
-                      const isCustomOpt = opt.key === 'CUSTOM';
-                      const active = isCustomOpt
-                        ? repeatMode === 'CUSTOM_DAILY' || repeatMode === 'CUSTOM_WEEKLY'
-                        : repeatMode === opt.key;
-                      return (
-                        <button
-                          key={opt.key}
-                          type="button"
-                          onClick={() => {
-                            if (isCustomOpt) {
-                              setRepeatMode(
-                                customInterval === 'DAILY'
-                                  ? 'CUSTOM_DAILY'
-                                  : 'CUSTOM_WEEKLY'
-                              );
-                            } else {
-                              setRepeatMode(opt.key as ScheduleRepeatMode);
-                            }
-                          }}
-                          className={`flex flex-col rounded-xl border p-2.5 text-left transition ${
-                            active
-                              ? 'border-[#141213] bg-[#ECCCD9] text-[#141213] shadow-2xs dark:border-[#ECCCD9]'
-                              : 'border-neutral-300 bg-[#FAF7F9] text-neutral-700 dark:border-[#3A3035] dark:bg-[#201B1E] dark:text-[#C4B5BC]'
-                          }`}
-                        >
-                          <span className="text-xs font-extrabold">{opt.label}</span>
-                          <span className="text-[10px] opacity-80">{opt.desc}</span>
-                        </button>
-                      );
-                    })}
+                <div className="space-y-3 rounded-xl border border-[#E4BDD0] bg-white p-3.5 dark:border-[#3A3035] dark:bg-[#161315]">
+                  {/* 1. Días de la semana (Multiselección libre: 1, 2, 3 o más días por semana) */}
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <Label className="text-xs font-bold text-[#141213] dark:text-white">
+                        1. ¿Qué días de la semana se dicta la clase?
+                      </Label>
+                      <div className="flex flex-wrap gap-1">
+                        {WEEKDAY_PRESETS.map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => setRepeatDaysOfWeek(preset.days)}
+                            className="rounded-md border border-[#E2B5C9] bg-[#FAF3F6] px-2 py-0.5 text-[10px] font-bold text-[#141213] hover:bg-[#ECCCD9] dark:border-[#3A3035] dark:bg-[#221D20] dark:text-[#ECCCD9]"
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-7 gap-1.5">
+                      {WEEKDAY_BUTTONS.map((wd) => {
+                        const active = repeatDaysOfWeek.includes(wd.day);
+                        return (
+                          <button
+                            key={wd.day}
+                            type="button"
+                            onClick={() => {
+                              setRepeatDaysOfWeek((prev) => {
+                                if (prev.includes(wd.day)) {
+                                  if (prev.length === 1) return prev; // mantener al menos 1 día
+                                  return prev.filter((d) => d !== wd.day);
+                                }
+                                return [...prev, wd.day];
+                              });
+                            }}
+                            title={wd.label}
+                            className={`h-9 rounded-xl border text-xs font-bold transition ${
+                              active
+                                ? 'border-[#141213] bg-[#141213] text-[#ECCCD9] shadow-2xs dark:border-[#ECCCD9] dark:bg-[#ECCCD9] dark:!text-[#141213]'
+                                : 'border-neutral-300 bg-[#FAF7F9] text-neutral-600 hover:bg-[#FAF0F5] dark:border-[#3A3035] dark:bg-[#201B1E] dark:text-[#C4B5BC]'
+                            }`}
+                          >
+                            {wd.short}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
-                  {(repeatMode === 'CUSTOM_DAILY' || repeatMode === 'CUSTOM_WEEKLY') && (
-                    <div className="grid grid-cols-1 gap-2.5 border-t border-[#F0DCE5] pt-2.5 sm:grid-cols-2 items-end dark:border-[#2C2528]">
-                      <div>
-                        <Label className="text-xs font-bold text-[#141213] dark:text-white">
-                          ¿Cuántas clases en total? (1 a 30)
-                        </Label>
-                        <Input
-                          type="number"
-                          min={1}
-                          max={30}
-                          value={customRepeatCount}
-                          onChange={(e) =>
-                            setCustomRepeatCount(
-                              Math.min(30, Math.max(1, Number(e.target.value) || 1))
-                            )
+                  {/* 2. Cantidad total de clases */}
+                  <div className="grid grid-cols-1 gap-2.5 border-t border-[#F0DCE5] pt-2.5 sm:grid-cols-2 items-end dark:border-[#2C2528]">
+                    <div>
+                      <Label className="text-xs font-bold text-[#141213] dark:text-white">
+                        2. ¿Cuántas clases en total? (1 a 30)
+                      </Label>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={30}
+                        value={customRepeatCount}
+                        onChange={(e) =>
+                          setCustomRepeatCount(
+                            Math.min(30, Math.max(1, Number(e.target.value) || 1))
+                          )
+                        }
+                        className="mt-1 h-9 text-xs font-bold"
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[2, 4, 6, 8, 10, 12].map((qty) => (
+                        <button
+                          key={qty}
+                          type="button"
+                          onClick={() => setCustomRepeatCount(qty)}
+                          className={`h-9 rounded-xl border px-3 text-xs font-bold transition ${
+                            customRepeatCount === qty
+                              ? 'border-[#141213] bg-[#ECCCD9] text-[#141213]'
+                              : 'border-neutral-300 bg-[#FAF7F9] text-neutral-700 hover:bg-[#FAF0F5] dark:border-[#3A3035] dark:bg-[#201B1E] dark:text-white'
+                          }`}
+                        >
+                          {qty} clases
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 3. Vista previa en vivo de las fechas exactas que se crearán */}
+                  {classDate && (
+                    <div className="rounded-xl border border-[#E4BDD0]/80 bg-[#FAF3F6] px-3 py-2 text-[11px] text-[#141213] dark:border-[#332B2F] dark:bg-[#201B1E] dark:text-[#ECCCD9]">
+                      <span className="font-bold">Fechas que se agendarán ({customRepeatCount}): </span>
+                      {(() => {
+                        const base = new Date(`${classDate}T12:00:00`);
+                        const daysSet = new Set(repeatDaysOfWeek);
+                        const preview: string[] = [];
+                        for (let offset = 0; offset < 365 && preview.length < customRepeatCount; offset++) {
+                          const cand = new Date(base);
+                          cand.setDate(cand.getDate() + offset);
+                          if (daysSet.has(cand.getDay())) {
+                            preview.push(
+                              cand.toLocaleDateString('es-CO', {
+                                weekday: 'short',
+                                day: 'numeric',
+                                month: 'short',
+                              })
+                            );
                           }
-                          className="mt-1 h-9 text-xs font-bold"
-                        />
-                      </div>
-                      <div>
-                        <Label className="text-xs font-bold text-[#141213] dark:text-white">
-                          Frecuencia entre sesiones
-                        </Label>
-                        <div className="mt-1 grid grid-cols-2 gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCustomInterval('DAILY');
-                              setRepeatMode('CUSTOM_DAILY');
-                            }}
-                            className={`h-9 rounded-xl border text-xs font-bold transition ${
-                              customInterval === 'DAILY'
-                                ? 'border-[#141213] bg-[#141213] text-[#ECCCD9] dark:border-[#ECCCD9] dark:bg-[#ECCCD9] dark:!text-[#141213]'
-                                : 'border-neutral-300 bg-white text-neutral-700 dark:border-[#3A3035] dark:bg-[#201B1E] dark:text-white'
-                            }`}
-                          >
-                            Cada Día
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCustomInterval('WEEKLY');
-                              setRepeatMode('CUSTOM_WEEKLY');
-                            }}
-                            className={`h-9 rounded-xl border text-xs font-bold transition ${
-                              customInterval === 'WEEKLY'
-                                ? 'border-[#141213] bg-[#141213] text-[#ECCCD9] dark:border-[#ECCCD9] dark:bg-[#ECCCD9] dark:!text-[#141213]'
-                                : 'border-neutral-300 bg-white text-neutral-700 dark:border-[#3A3035] dark:bg-[#201B1E] dark:text-white'
-                            }`}
-                          >
-                            Cada Semana
-                          </button>
-                        </div>
-                      </div>
+                        }
+                        return preview.join(' • ');
+                      })()}
                     </div>
                   )}
                 </div>
@@ -878,9 +907,9 @@ export function CreateScheduleDialog({
             >
               {isSubmitting
                 ? 'Validando Horario...'
-                : repeatMode === 'SINGLE'
+                : !enableRepeat
                   ? 'Publicar Clase en Salón'
-                  : 'Publicar Sesiones en Salón'}
+                  : `Publicar ${customRepeatCount} Sesiones en Salón`}
             </Button>
           </div>
         </form>

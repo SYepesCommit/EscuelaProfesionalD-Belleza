@@ -346,7 +346,8 @@ export function PayrollAdjustmentModal({
                       type="number"
                       min={100}
                       step={1000}
-                      value={amountCop}
+                      placeholder="0"
+                      value={amountCop || ''}
                       onChange={(e) => setAmountCop(Number(e.target.value))}
                       className="mt-1 h-9 border-neutral-300 bg-white text-sm font-black text-[#141213] dark:border-[#3A3035] dark:bg-[#161315] dark:text-white"
                       required

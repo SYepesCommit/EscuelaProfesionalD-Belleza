@@ -363,7 +363,8 @@ export function InventoryStockTable({
                     type="number"
                     min={5}
                     max={90}
-                    value={customGlobalPct}
+                    placeholder="30"
+                    value={customGlobalPct || ''}
                     onChange={(e) => setCustomGlobalPct(Number(e.target.value))}
                     className="h-9 w-20 border-neutral-300 bg-white text-center text-xs font-black text-[#141213] dark:border-[#3A3035] dark:bg-[#171416] dark:text-white"
                   />

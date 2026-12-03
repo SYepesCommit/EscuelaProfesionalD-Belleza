@@ -851,7 +851,8 @@ export function ManageScheduleModal({
                     type="number"
                     min={1}
                     max={100}
-                    value={maxStudents}
+                    placeholder="10"
+                    value={maxStudents || ''}
                     onChange={(e) => setMaxStudents(Number(e.target.value))}
                     required
                     className="text-xs h-9 font-bold bg-white dark:bg-[#141213] border-neutral-300 dark:border-[#3A3035] text-[#141213] dark:text-white"

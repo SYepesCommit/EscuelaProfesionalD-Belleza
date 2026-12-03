@@ -4,7 +4,8 @@ export type ScheduleRepeatMode =
   | 'DAILY_5'
   | 'WEEKLY_4'
   | 'CUSTOM_DAILY'
-  | 'CUSTOM_WEEKLY';
+  | 'CUSTOM_WEEKLY'
+  | 'CUSTOM_DAYS';
 
 export interface RoomItem {
   id: string;
@@ -70,6 +71,7 @@ export interface CreateSchedulePayload {
   notes?: string;
   repeatMode?: ScheduleRepeatMode;
   customRepeatCount?: number;
+  repeatDaysOfWeek?: number[];
 }
 
 export interface UpdateSchedulePayload {
