@@ -89,4 +89,5 @@ export interface UpdateSchedulePayload {
   notes?: string;
   isActive?: boolean;
   deactivationReason?: string | null;
+  seriesScheduleIds?: string[];
 }

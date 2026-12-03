@@ -41,6 +41,9 @@ import { formatDateTimeCo, formatTimeCo } from '@/lib/utils';
 
 interface ManageScheduleModalProps {
   schedule: ClassScheduleItem;
+  allSchedules?: ClassScheduleItem[];
+  initialTab?: 'attendance' | 'enroll' | 'edit';
+  initialApplyToSeries?: boolean;
   rooms: RoomItem[];
   teachers: StaffMemberItem[];
   students: StudentItem[];
@@ -74,6 +77,9 @@ const TIME_BLOCK_PRESETS = [
 
 export function ManageScheduleModal({
   schedule,
+  allSchedules = [],
+  initialTab = 'attendance',
+  initialApplyToSeries = false,
   rooms,
   teachers,
   students,
@@ -86,8 +92,22 @@ export function ManageScheduleModal({
   onRegisterAttendance,
 }: ManageScheduleModalProps) {
   const [activeTab, setActiveTab] = useState<'attendance' | 'enroll' | 'edit'>(
-    'attendance'
+    initialTab
   );
+  const [applyToSeries, setApplyToSeries] = useState<boolean>(initialApplyToSeries);
+
+  const seriesSiblings = useMemo(() => {
+    const stripSession = (t: string) =>
+      t.replace(/\s*\(Sesión \d+\/\d+\)$/i, '').trim().toLowerCase();
+    const baseTitle = stripSession(schedule.title);
+    const baseCourse = schedule.courseName.trim().toLowerCase();
+    const matches = allSchedules.filter(
+      (s) =>
+        s.courseName.trim().toLowerCase() === baseCourse &&
+        stripSession(s.title) === baseTitle
+    );
+    return matches.length > 0 ? matches : [schedule];
+  }, [allSchedules, schedule]);
   const [roomId, setRoomId] = useState(schedule.roomId);
   const [teacherId, setTeacherId] = useState(schedule.teacherId);
   const [title, setTitle] = useState(schedule.title);
@@ -194,10 +214,17 @@ export function ManageScheduleModal({
         studentIds: selectedStudentIds,
         notes: notes || undefined,
         isActive,
+        seriesScheduleIds:
+          applyToSeries && seriesSiblings.length > 1
+            ? seriesSiblings.map((s) => s.id)
+            : undefined,
       });
       setFeedback({
         type: 'ok',
-        text: 'Cambios e inscripciones actualizados sin cruces de horario.',
+        text:
+          applyToSeries && seriesSiblings.length > 1
+            ? `Cambios aplicados a las ${seriesSiblings.length} sesiones del curso sin cruces de horario.`
+            : 'Cambios e inscripciones actualizados sin cruces de horario.',
       });
     } catch (err) {
       setFeedback({
@@ -841,6 +868,25 @@ export function ManageScheduleModal({
                   ))}
                 </div>
               </div>
+
+              {seriesSiblings.length > 1 && (
+                <label className="flex items-start gap-2.5 rounded-2xl border border-[#D9AFC2] bg-[#FAF2F6] p-3 text-xs text-[#141213] cursor-pointer dark:border-[#3A3035] dark:bg-[#231B20] dark:text-[#ECCCD9]">
+                  <input
+                    type="checkbox"
+                    checked={applyToSeries}
+                    onChange={(e) => setApplyToSeries(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#141213] cursor-pointer"
+                  />
+                  <div>
+                    <div className="font-extrabold">
+                      Aplicar cambios a todo el curso / serie ({seriesSiblings.length} sesiones)
+                    </div>
+                    <div className="text-[11px] font-medium text-neutral-600 dark:text-[#C4B5BC]">
+                      Actualiza cupo máximo, docente, salón, programa, hora, notas e inscripciones en todas las sesiones a la vez (cada sesión conserva su fecha).
+                    </div>
+                  </div>
+                </label>
+              )}
 
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="space-y-1">

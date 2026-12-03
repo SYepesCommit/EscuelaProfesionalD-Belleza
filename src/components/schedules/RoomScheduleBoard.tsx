@@ -3,11 +3,14 @@
 import React, { useMemo, useState } from 'react';
 import {
   CalendarDays,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   DoorOpen,
   Edit3,
   Fingerprint,
+  Layers,
   LayoutGrid,
   Plus,
   Search,
@@ -76,7 +79,10 @@ export function RoomScheduleBoard({
   onDeleteRoom,
   onRegisterAttendance,
 }: RoomScheduleBoardProps) {
-  const [viewMode, setViewMode] = useState<'timeline' | 'cards'>('timeline');
+  const [viewMode, setViewMode] = useState<'grouped' | 'timeline' | 'cards'>('grouped');
+  const [expandedGroupKeys, setExpandedGroupKeys] = useState<Record<string, boolean>>({});
+  const [manageInitialTab, setManageInitialTab] = useState<'attendance' | 'enroll' | 'edit'>('attendance');
+  const [manageApplySeries, setManageApplySeries] = useState<boolean>(false);
   const [timeScope, setTimeScope] = useState<
     'ACTIVE' | 'TODAY' | 'FINISHED' | 'ALL'
   >('ALL');
@@ -132,6 +138,41 @@ export function RoomScheduleBoard({
     });
   }, [schedules, searchQuery, teacherFilterId, timeScope]);
 
+  const groupedCourses = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        baseTitle: string;
+        courseName: string;
+        sessions: ClassScheduleItem[];
+      }
+    >();
+
+    for (const sch of filteredSchedules) {
+      const baseTitle = sch.title.replace(/\s*\(Sesión \d+\/\d+\)$/i, '').trim();
+      const key = `${sch.courseName.trim().toLowerCase()}::${baseTitle.toLowerCase()}`;
+      const existing = map.get(key);
+      if (existing) {
+        existing.sessions.push(sch);
+      } else {
+        map.set(key, {
+          key,
+          baseTitle,
+          courseName: sch.courseName,
+          sessions: [sch],
+        });
+      }
+    }
+
+    return Array.from(map.values()).map((grp) => ({
+      ...grp,
+      sessions: grp.sessions.sort(
+        (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
+      ),
+    }));
+  }, [filteredSchedules]);
+
   const activeSchedule = useMemo(() => {
     if (!activeScheduleId) return null;
     const source = allSchedules.length > 0 ? allSchedules : schedules;
@@ -160,6 +201,18 @@ export function RoomScheduleBoard({
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex rounded-xl border border-neutral-200 bg-[#FAF7F9] p-1 dark:border-[#3A3035] dark:bg-[#141213]">
+              <button
+                type="button"
+                onClick={() => setViewMode('grouped')}
+                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-extrabold transition ${
+                  viewMode === 'grouped'
+                    ? 'bg-[#141213] text-[#ECCCD9] dark:bg-[#ECCCD9] dark:text-[#141213]'
+                    : 'text-neutral-600 hover:text-black dark:text-[#C4B5BC] dark:hover:text-white'
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5" />
+                Cursos
+              </button>
               <button
                 type="button"
                 onClick={() => setViewMode('timeline')}
@@ -435,10 +488,160 @@ export function RoomScheduleBoard({
             )}
           </div>
         </div>
+      ) : viewMode === 'grouped' ? (
+        <div className="grid gap-4 md:grid-cols-2">
+          {groupedCourses.map((grp) => {
+            const first = grp.sessions[0];
+            const last = grp.sessions[grp.sessions.length - 1];
+            const isExpanded = Boolean(expandedGroupKeys[grp.key]);
+            const isSeries = grp.sessions.length > 1;
+            const firstDateStr = new Date(first.startTime).toLocaleDateString('es-CO', {
+              day: '2-digit',
+              month: 'short',
+            });
+            const lastDateStr = new Date(last.startTime).toLocaleDateString('es-CO', {
+              day: '2-digit',
+              month: 'short',
+            });
+
+            return (
+              <div
+                key={grp.key}
+                className="flex flex-col justify-between rounded-2xl border border-[#E4BDD0] bg-white p-4 sm:p-5 shadow-xs transition hover:border-[#141213]/40 dark:border-[#332B2F] dark:bg-[#1B181A]"
+              >
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 pb-3 dark:border-[#2C2629]">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant="pink" className="text-xs px-2.5 py-1 font-bold">
+                        {first.roomName}
+                      </Badge>
+                      {isSeries && (
+                        <Badge className="bg-[#141213] text-[#ECCCD9] dark:bg-[#ECCCD9] dark:text-[#141213] text-[11px] font-extrabold">
+                          {grp.sessions.length} sesiones
+                        </Badge>
+                      )}
+                    </div>
+                    <span className="flex items-center gap-1 text-xs font-bold text-neutral-600 dark:text-[#C4B5BC]">
+                      <Users className="h-3.5 w-3.5 text-neutral-400" />
+                      {first.enrolledCount}/{first.maxStudents} cupos
+                    </span>
+                  </div>
+
+                  <div className="mt-3 space-y-1">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-[#C4B5BC]">
+                      {grp.courseName}
+                    </span>
+                    <h4 className="font-serif text-lg font-bold text-[#141213] dark:text-white leading-snug">
+                      {grp.baseTitle}
+                    </h4>
+                    <p className="text-xs text-neutral-600 dark:text-[#C4B5BC]">
+                      Docente: <strong>{first.teacherName}</strong> •{' '}
+                      {isSeries ? `${firstDateStr} → ${lastDateStr}` : formatDateTimeCo(first.startTime)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-4 space-y-2.5 border-t border-neutral-100 pt-3 dark:border-[#2C2629]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="pink"
+                        onClick={() => {
+                          setManageInitialTab('edit');
+                          setManageApplySeries(isSeries);
+                          setActiveScheduleId(first.id);
+                        }}
+                        className="h-8 gap-1.5 bg-[#ECCCD9] px-3 text-xs font-extrabold text-[#141213]"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                        {isSeries ? `Editar Curso (${grp.sessions.length})` : 'Gestionar'}
+                      </Button>
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setManageInitialTab('attendance');
+                          setManageApplySeries(false);
+                          setActiveScheduleId(first.id);
+                        }}
+                        className="h-8 gap-1 px-2.5 text-xs font-bold dark:border-[#3A3035] dark:bg-[#252023]"
+                      >
+                        <Fingerprint className="h-3.5 w-3.5" />
+                        Asistencia
+                      </Button>
+                    </div>
+
+                    {isSeries && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedGroupKeys((prev) => ({
+                            ...prev,
+                            [grp.key]: !prev[grp.key],
+                          }))
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-[#FAF7F9] px-2.5 py-1 text-[11px] font-bold text-[#141213] hover:bg-[#FAF0F5] dark:border-[#3A3035] dark:bg-[#141213] dark:text-[#ECCCD9]"
+                      >
+                        {isExpanded ? (
+                          <>
+                            Ocultar sesiones <ChevronUp className="h-3.5 w-3.5" />
+                          </>
+                        ) : (
+                          <>
+                            Ver {grp.sessions.length} sesiones <ChevronDown className="h-3.5 w-3.5" />
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+
+                  {isSeries && isExpanded && (
+                    <div className="max-h-48 overflow-y-auto rounded-xl border border-[#E4BDD0]/70 bg-[#FAF3F6]/70 p-2 dark:border-[#332B2F] dark:bg-[#141213]">
+                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                        {grp.sessions.map((s, idx) => {
+                          const dLabel = new Date(s.startTime).toLocaleDateString('es-CO', {
+                            weekday: 'short',
+                            day: '2-digit',
+                            month: 'short',
+                          });
+                          return (
+                            <button
+                              key={s.id}
+                              type="button"
+                              onClick={() => {
+                                setManageInitialTab('attendance');
+                                setManageApplySeries(false);
+                                setActiveScheduleId(s.id);
+                              }}
+                              className="flex items-center gap-1.5 rounded-lg border border-[#E4BDD0] bg-white px-2 py-1.5 text-left text-[11px] font-bold text-[#141213] transition hover:border-[#141213] hover:bg-[#ECCCD9]/30 dark:border-[#3A3035] dark:bg-[#1D191B] dark:text-[#F5EEF1]"
+                            >
+                              <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded bg-[#141213] text-[9px] font-black text-[#ECCCD9] dark:bg-[#ECCCD9] dark:text-[#141213]">
+                                {idx + 1}
+                              </span>
+                              <span className="truncate capitalize">{dLabel}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       ) : viewMode === 'timeline' ? (
         <RoomTimelineView
           schedules={filteredSchedules}
-          onSelectSchedule={(sch) => setActiveScheduleId(sch.id)}
+          onSelectSchedule={(sch) => {
+            setManageInitialTab('attendance');
+            setManageApplySeries(false);
+            setActiveScheduleId(sch.id);
+          }}
           onDuplicateSchedule={handleOpenDuplicate}
         />
       ) : (
@@ -553,7 +756,11 @@ export function RoomScheduleBoard({
 
       {activeSchedule && (
         <ManageScheduleModal
+          key={`${activeSchedule.id}-${manageInitialTab}-${String(manageApplySeries)}`}
           schedule={activeSchedule}
+          allSchedules={allSchedules.length > 0 ? allSchedules : schedules}
+          initialTab={manageInitialTab}
+          initialApplyToSeries={manageApplySeries}
           rooms={rooms}
           teachers={teachers}
           students={students}

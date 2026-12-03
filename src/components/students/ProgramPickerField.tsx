@@ -4,9 +4,9 @@ import React, { useEffect, useState } from 'react';
 import { GraduationCap, Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
-const PROGRAMS_STORAGE_KEY = 'epb_academic_programs_v1';
+export const PROGRAMS_STORAGE_KEY = 'epb_academic_programs_v1';
 
-const DEFAULT_PROGRAMS = [
+export const DEFAULT_PROGRAMS = [
   'Cosmetología Integral',
   'Colorimetría Avanzada',
   'Nail Art Profesional & Acrílicos',
@@ -15,6 +15,22 @@ const DEFAULT_PROGRAMS = [
   'Maquillaje Profesional & Social',
   'Lifting, Pestañas Pelo a Pelo & Cejas',
 ];
+
+export function getStoredProgramsList(): string[] {
+  if (typeof window === 'undefined') return DEFAULT_PROGRAMS;
+  try {
+    const saved = window.localStorage.getItem(PROGRAMS_STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return DEFAULT_PROGRAMS;
+}
 
 interface ProgramPickerFieldProps {
   value: string;

@@ -26,6 +26,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { getColombianHolidayName } from '@/lib/colombian-holidays';
+import {
+  DEFAULT_PROGRAMS,
+  getStoredProgramsList,
+} from '@/components/students/ProgramPickerField';
 
 interface CreateScheduleDialogProps {
   rooms: RoomItem[];
@@ -39,14 +43,6 @@ interface CreateScheduleDialogProps {
 }
 
 const QUICK_PERSON_LIMITS = [6, 10, 12, 15, 18, 20, 25];
-
-const PROGRAM_PRESETS = [
-  'Técnico Profesional en Cosmetología y Estética Integral',
-  'Especialización en Diseño de Uñas Acrílicas y Nail Art',
-  'Master en Colorimetría, Balayage y Alisados',
-  'Peluquería Profesional & Barbería Clásica',
-  'Maquillaje Profesional & Novias',
-];
 
 const TIME_BLOCK_PRESETS = [
   { label: 'Mañana (08:00 - 12:00 / 4h)', start: '08:00', end: '12:00' },
@@ -89,14 +85,16 @@ export function CreateScheduleDialog({
   const [teacherId, setTeacherId] = useState<string>(
     initialTemplate?.teacherId || teachers[0]?.id || ''
   );
+  const [availablePrograms, setAvailablePrograms] = useState<string[]>(DEFAULT_PROGRAMS);
   const [title, setTitle] = useState(
     initialTemplate
       ? initialTemplate.title.replace(/\s*\(Sesión \d+\/\d+\)$/i, '')
       : ''
   );
   const [courseName, setCourseName] = useState(
-    initialTemplate?.courseName || PROGRAM_PRESETS[0]
+    initialTemplate?.courseName || DEFAULT_PROGRAMS[0]
   );
+  const [studentProgramFilter, setStudentProgramFilter] = useState<string>('ALL');
 
   // Fecha + Hora Inicio + Hora Fin amigables para Móvil, POS y PC
   const [classDate, setClassDate] = useState<string>(() => {
@@ -163,6 +161,21 @@ export function CreateScheduleDialog({
       setTeacherId(teachers[0].id);
     }
   }, [teacherId, teachers]);
+
+  // Sincronizar lista de programas guardados + programas actuales de las alumnas
+  useEffect(() => {
+    const stored = getStoredProgramsList();
+    const seen = new Set(stored.map((p) => p.trim().toLowerCase()));
+    const merged = [...stored];
+    for (const st of students) {
+      const p = st.programName?.trim();
+      if (p && !seen.has(p.toLowerCase())) {
+        seen.add(p.toLowerCase());
+        merged.push(p);
+      }
+    }
+    setAvailablePrograms(merged);
+  }, [students]);
 
   // Escaneo automático de festivos de Colombia vía /api/holidays (Nager.Date + respaldo local)
   useEffect(() => {
@@ -369,16 +382,40 @@ export function CreateScheduleDialog({
     return null;
   }, [allSchedules, classDate, startHour, endHour, roomId, teacherId]);
 
+  // Grupos de alumnas por programa académico (para inscribir por grupo en 1 clic)
+  const studentGroupsByProgram = useMemo(() => {
+    const map = new Map<
+      string,
+      { name: string; total: number; enabledIds: string[] }
+    >();
+    for (const st of students) {
+      const progName = st.programName?.trim() || 'Sin programa';
+      const key = progName.toLowerCase();
+      const entry = map.get(key) ?? { name: progName, total: 0, enabledIds: [] };
+      entry.total += 1;
+      if (!st.isBlocked) entry.enabledIds.push(st.id);
+      map.set(key, entry);
+    }
+    return Array.from(map.values()).sort((a, b) => b.total - a.total);
+  }, [students]);
+
   const filteredStudents = useMemo(() => {
     const q = studentSearch.trim().toLowerCase();
-    if (!q) return students;
-    return students.filter(
-      (st) =>
+    return students.filter((st) => {
+      if (
+        studentProgramFilter !== 'ALL' &&
+        st.programName.trim().toLowerCase() !== studentProgramFilter.toLowerCase()
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         st.fullName.toLowerCase().includes(q) ||
         st.documentId.toLowerCase().includes(q) ||
         st.programName.toLowerCase().includes(q)
-    );
-  }, [students, studentSearch]);
+      );
+    });
+  }, [students, studentSearch, studentProgramFilter]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -595,22 +632,34 @@ export function CreateScheduleDialog({
               </div>
             </div>
 
-            {/* Píldoras rápidas de Programa Académico */}
+            {/* Píldoras rápidas de Programa Académico (sincronizadas con Alumnas) */}
             <div className="flex flex-wrap gap-1.5">
-              {PROGRAM_PRESETS.map((prog) => (
-                <button
-                  key={prog}
-                  type="button"
-                  onClick={() => setCourseName(prog)}
-                  className={`rounded-full border px-2.5 py-1 text-[10px] font-extrabold transition ${
-                    courseName === prog
-                      ? 'border-[#141213] bg-[#ECCCD9] text-[#141213]'
-                      : 'border-neutral-300 bg-white text-neutral-700 hover:bg-[#FAF0F5] dark:border-[#3A3035] dark:bg-[#161315] dark:text-[#C4B5BC]'
-                  }`}
-                >
-                  {prog}
-                </button>
-              ))}
+              {availablePrograms.map((prog) => {
+                const count = students.filter(
+                  (s) => s.programName.trim().toLowerCase() === prog.toLowerCase()
+                ).length;
+                const active = courseName.trim().toLowerCase() === prog.toLowerCase();
+                return (
+                  <button
+                    key={prog}
+                    type="button"
+                    onClick={() => {
+                      setCourseName(prog);
+                      if (!title.trim() || availablePrograms.some((p) => p.toLowerCase() === title.trim().toLowerCase())) {
+                        setTitle(prog);
+                      }
+                    }}
+                    className={`rounded-full border px-2.5 py-1 text-[10px] font-extrabold transition ${
+                      active
+                        ? 'border-[#141213] bg-[#ECCCD9] text-[#141213]'
+                        : 'border-neutral-300 bg-white text-neutral-700 hover:bg-[#FAF0F5] dark:border-[#3A3035] dark:bg-[#161315] dark:text-[#C4B5BC]'
+                    }`}
+                  >
+                    {prog}
+                    {count > 0 ? ` (${count})` : ''}
+                  </button>
+                );
+              })}
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
@@ -914,7 +963,7 @@ export function CreateScheduleDialog({
                         )}
                       </div>
 
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      <div className="max-h-60 overflow-y-auto pr-1 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                         {generatedSchedulePreview.sessions.map((item) => {
                           const currentDateKey = editedSessionDates[item.index] || item.dateKey;
                           const isManuallyEdited = Boolean(
@@ -1056,6 +1105,64 @@ export function CreateScheduleDialog({
             {studentNotice && (
               <div className="rounded-xl border border-[#E4BDD0] bg-[#FAF0F5] px-3 py-2 text-xs font-semibold text-[#141213] dark:border-[#3A3035] dark:bg-[#1A1618] dark:text-[#ECCCD9]">
                 {studentNotice}
+              </div>
+            )}
+
+            {/* Filtro e Inscripción rápida por Grupo de Programa */}
+            {studentGroupsByProgram.length > 0 && (
+              <div className="space-y-1.5 rounded-xl border border-[#E4BDD0]/70 bg-white/80 p-2.5 dark:border-[#3A3035] dark:bg-[#161315]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-extrabold text-[#141213] dark:text-[#ECCCD9]">
+                    Filtrar o inscribir por grupo de programa:
+                  </span>
+                  {studentProgramFilter !== 'ALL' && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectProgramGroup(studentProgramFilter)}
+                      className="rounded-lg bg-[#141213] px-2.5 py-1 text-[10px] font-extrabold text-[#ECCCD9] hover:opacity-90 dark:bg-[#ECCCD9] dark:text-[#141213]"
+                    >
+                      + Inscribir todo el grupo "{studentProgramFilter}"
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setStudentProgramFilter('ALL')}
+                    className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold transition ${
+                      studentProgramFilter === 'ALL'
+                        ? 'border-[#141213] bg-[#141213] text-[#ECCCD9] dark:border-[#ECCCD9] dark:bg-[#ECCCD9] dark:text-[#141213]'
+                        : 'border-neutral-300 bg-white text-neutral-700 hover:bg-[#FAF0F5] dark:border-[#3A3035] dark:bg-[#201B1E] dark:text-[#C4B5BC]'
+                    }`}
+                  >
+                    Todas ({students.length})
+                  </button>
+                  {studentGroupsByProgram.map((grp) => {
+                    const isFiltered =
+                      studentProgramFilter.toLowerCase() === grp.name.toLowerCase();
+                    const matchesCourse =
+                      courseName.trim().toLowerCase() === grp.name.toLowerCase();
+                    return (
+                      <button
+                        key={grp.name}
+                        type="button"
+                        onClick={() => {
+                          setStudentProgramFilter(grp.name);
+                          handleSelectProgramGroup(grp.name);
+                        }}
+                        className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold transition ${
+                          isFiltered
+                            ? 'border-[#141213] bg-[#ECCCD9] text-[#141213]'
+                            : matchesCourse
+                              ? 'border-[#D1789F] bg-[#FAF0F5] text-[#141213] dark:border-[#ECCCD9]/60 dark:bg-[#261D22] dark:text-[#ECCCD9]'
+                              : 'border-neutral-300 bg-white text-neutral-700 hover:bg-[#FAF0F5] dark:border-[#3A3035] dark:bg-[#201B1E] dark:text-[#C4B5BC]'
+                        }`}
+                      >
+                        {grp.name} ({grp.total})
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
 

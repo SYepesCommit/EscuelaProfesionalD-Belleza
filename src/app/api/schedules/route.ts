@@ -52,6 +52,7 @@ const updateScheduleSchema = z.object({
   notes: z.string().optional(),
   isActive: z.boolean().optional(),
   deactivationReason: z.string().nullable().optional(),
+  seriesScheduleIds: z.array(z.string().min(1)).optional(),
   operatorUserId: z.string().min(1),
 });
 
@@ -458,87 +459,124 @@ export async function PATCH(request: Request) {
       }
     }
 
+    const targetIds =
+      data.seriesScheduleIds && data.seriesScheduleIds.length > 1
+        ? Array.from(new Set([data.scheduleId, ...data.seriesScheduleIds]))
+        : [data.scheduleId];
+
     const updated = await prisma.$transaction(async (tx) => {
-      const prev = await tx.classSchedule.findUniqueOrThrow({
-        where: { id: data.scheduleId },
-      });
+      const cleanBaseTitle = data.title
+        .replace(/\s*\(Sesión \d+\/\d+\)$/i, '')
+        .trim();
 
-      const isChangingActiveState =
-        data.isActive !== undefined && data.isActive !== prev.isActive;
+      let primarySchedule = null;
 
-      const schedule = await tx.classSchedule.update({
-        where: { id: data.scheduleId },
-        data: {
-          roomId: data.roomId,
-          teacherId: data.teacherId,
-          title: data.title,
-          courseName: data.courseName,
-          startTime: start,
-          endTime: end,
-          maxStudents: data.maxStudents,
-          notes: data.notes ?? null,
-          ...(data.isActive !== undefined
-            ? {
-                isActive: data.isActive,
-                deactivationReason:
-                  data.isActive === false
-                    ? data.deactivationReason?.trim() ?? prev.deactivationReason
-                    : null,
-                deactivatedByName:
-                  data.isActive === false
-                    ? operator?.fullName ?? 'Administración'
-                    : null,
-                deactivatedAt: data.isActive === false ? new Date() : null,
-              }
-            : {}),
-        },
-      });
-
-      await tx.studentEnrollment.deleteMany({
-        where: { scheduleId: data.scheduleId },
-      });
-
-      if (data.studentIds.length > 0) {
-        await tx.studentEnrollment.createMany({
-          data: data.studentIds.map((studentId) => ({
-            scheduleId: data.scheduleId,
-            studentId,
-          })),
-          skipDuplicates: true,
+      for (const targetId of targetIds) {
+        const prev = await tx.classSchedule.findUnique({
+          where: { id: targetId },
         });
+        if (!prev) continue;
+
+        const isPrimary = targetId === data.scheduleId;
+        const isChangingActiveState =
+          data.isActive !== undefined && data.isActive !== prev.isActive;
+
+        // Para sesiones hermanas de la serie, conservar su fecha y actualizar solo la hora + datos generales
+        let nextStart = start;
+        let nextEnd = end;
+        if (!isPrimary) {
+          nextStart = new Date(prev.startTime);
+          nextStart.setHours(start.getHours(), start.getMinutes(), 0, 0);
+          nextEnd = new Date(prev.endTime);
+          nextEnd.setHours(end.getHours(), end.getMinutes(), 0, 0);
+        }
+
+        const sessionSuffixMatch = prev.title.match(/\s*\(Sesión \d+\/\d+\)$/i);
+        const nextTitle = isPrimary
+          ? data.title
+          : sessionSuffixMatch
+            ? `${cleanBaseTitle}${sessionSuffixMatch[0]}`
+            : cleanBaseTitle;
+
+        const schedule = await tx.classSchedule.update({
+          where: { id: targetId },
+          data: {
+            roomId: data.roomId,
+            teacherId: data.teacherId,
+            title: nextTitle,
+            courseName: data.courseName,
+            startTime: nextStart,
+            endTime: nextEnd,
+            maxStudents: data.maxStudents,
+            notes: data.notes ?? null,
+            ...(data.isActive !== undefined
+              ? {
+                  isActive: data.isActive,
+                  deactivationReason:
+                    data.isActive === false
+                      ? data.deactivationReason?.trim() ?? prev.deactivationReason
+                      : null,
+                  deactivatedByName:
+                    data.isActive === false
+                      ? operator?.fullName ?? 'Administración'
+                      : null,
+                  deactivatedAt: data.isActive === false ? new Date() : null,
+                }
+              : {}),
+          },
+        });
+
+        await tx.studentEnrollment.deleteMany({
+          where: { scheduleId: targetId },
+        });
+
+        if (data.studentIds.length > 0) {
+          await tx.studentEnrollment.createMany({
+            data: data.studentIds.map((studentId) => ({
+              scheduleId: targetId,
+              studentId,
+            })),
+            skipDuplicates: true,
+          });
+        }
+
+        await recordAuditLog(
+          {
+            userId: data.operatorUserId,
+            action: isChangingActiveState
+              ? data.isActive
+                ? 'SCHEDULE_REACTIVATED'
+                : 'SCHEDULE_DEACTIVATED'
+              : 'UPDATE',
+            entity: 'ClassSchedule',
+            entityId: schedule.id,
+            previousData: {
+              roomId: prev.roomId,
+              title: prev.title,
+              maxStudents: prev.maxStudents,
+              isActive: prev.isActive,
+              deactivationReason: prev.deactivationReason,
+            },
+            newData: {
+              roomId: schedule.roomId,
+              title: schedule.title,
+              maxStudents: schedule.maxStudents,
+              enrolledCount: data.studentIds.length,
+              isActive: schedule.isActive,
+              deactivationReason: schedule.deactivationReason,
+              deactivatedByName: schedule.deactivatedByName,
+              seriesBatchSize: targetIds.length,
+            },
+          },
+          tx
+        );
+
+        if (isPrimary) {
+          primarySchedule = schedule;
+        }
       }
 
-      await recordAuditLog(
-        {
-          userId: data.operatorUserId,
-          action: isChangingActiveState
-            ? data.isActive
-              ? 'SCHEDULE_REACTIVATED'
-              : 'SCHEDULE_DEACTIVATED'
-            : 'UPDATE',
-          entity: 'ClassSchedule',
-          entityId: schedule.id,
-          previousData: {
-            roomId: prev.roomId,
-            title: prev.title,
-            maxStudents: prev.maxStudents,
-            isActive: prev.isActive,
-            deactivationReason: prev.deactivationReason,
-          },
-          newData: {
-            roomId: schedule.roomId,
-            title: schedule.title,
-            maxStudents: schedule.maxStudents,
-            enrolledCount: data.studentIds.length,
-            isActive: schedule.isActive,
-            deactivationReason: schedule.deactivationReason,
-            deactivatedByName: schedule.deactivatedByName,
-          },
-        },
-        tx
-      );
-
-      return schedule;
+      return primarySchedule;
     });
 
     return NextResponse.json(updated);
