@@ -1,43 +1,67 @@
 'use client';
 
 import React, { useState } from 'react';
-import { DoorOpen, Users, X } from 'lucide-react';
-import { CreateRoomPayload } from '@/interfaces/schedule.interface';
+import { DoorOpen, Edit3, Users, X } from 'lucide-react';
+import {
+  CreateRoomPayload,
+  RoomItem,
+  UpdateRoomPayload,
+} from '@/interfaces/schedule.interface';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
 interface CreateRoomDialogProps {
+  editingRoom?: RoomItem | null;
   onClose: () => void;
   onSubmit: (payload: CreateRoomPayload) => Promise<void>;
+  onUpdate?: (payload: UpdateRoomPayload) => Promise<void>;
 }
 
 const QUICK_CAPACITIES = [8, 10, 12, 15, 18, 20, 25];
 
-export function CreateRoomDialog({ onClose, onSubmit }: CreateRoomDialogProps) {
-  const [name, setName] = useState('');
-  const [code, setCode] = useState('');
-  const [capacity, setCapacity] = useState<number>(15);
-  const [description, setDescription] = useState('');
+export function CreateRoomDialog({
+  editingRoom,
+  onClose,
+  onSubmit,
+  onUpdate,
+}: CreateRoomDialogProps) {
+  const [name, setName] = useState(editingRoom?.name ?? '');
+  const [code, setCode] = useState(editingRoom?.code ?? '');
+  const [capacity, setCapacity] = useState<number>(editingRoom?.capacity ?? 15);
+  const [description, setDescription] = useState(editingRoom?.description ?? '');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    if (!name.trim() || !code.trim() || capacity <= 0) return;
+    if (!name.trim() || (!editingRoom && !code.trim()) || capacity <= 0) return;
     setIsSubmitting(true);
     try {
-      await onSubmit({
-        name: name.trim(),
-        code: code.trim().toUpperCase(),
-        capacity,
-        description: description.trim() || undefined,
-      });
+      if (editingRoom && onUpdate) {
+        await onUpdate({
+          roomId: editingRoom.id,
+          name: name.trim(),
+          capacity,
+          description: description.trim() || undefined,
+        });
+      } else {
+        await onSubmit({
+          name: name.trim(),
+          code: code.trim().toUpperCase(),
+          capacity,
+          description: description.trim() || undefined,
+        });
+      }
       onClose();
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Error creando salón físico'
+        err instanceof Error
+          ? err.message
+          : editingRoom
+            ? 'Error actualizando salón físico'
+            : 'Error creando salón físico'
       );
     } finally {
       setIsSubmitting(false);
@@ -50,14 +74,16 @@ export function CreateRoomDialog({ onClose, onSubmit }: CreateRoomDialogProps) {
         <div className="flex items-center justify-between gap-3 border-b border-[#E4BDD0]/80 bg-gradient-to-r from-[#ECCCD9]/60 to-[#FAF2F6] px-4 py-3.5 sm:px-5 dark:border-[#332B2F] dark:from-[#261F23] dark:to-[#1B1719]">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#141213] text-[#ECCCD9] dark:bg-[#ECCCD9] dark:text-[#141213]">
-              <DoorOpen className="h-5 w-5" />
+              {editingRoom ? <Edit3 className="h-5 w-5" /> : <DoorOpen className="h-5 w-5" />}
             </div>
             <div className="min-w-0">
               <h2 className="truncate font-serif text-base sm:text-lg font-bold text-[#141213] dark:text-[#F5EEF1]">
-                Crear Nuevo Salón Físico
+                {editingRoom ? `Editar Salón: ${editingRoom.name}` : 'Crear Nuevo Salón Físico'}
               </h2>
               <p className="truncate text-xs text-neutral-600 dark:text-[#C4B5BC]">
-                Defina nombre, código único y capacidad máxima de personas
+                {editingRoom
+                  ? 'Modifique el nombre, capacidad máxima o equipamiento del salón'
+                  : 'Defina nombre, código único y capacidad máxima de personas'}
               </p>
             </div>
           </div>
@@ -98,9 +124,10 @@ export function CreateRoomDialog({ onClose, onSubmit }: CreateRoomDialogProps) {
               <Input
                 placeholder="Ej: SALON-104"
                 value={code}
+                disabled={Boolean(editingRoom)}
                 onChange={(e) => setCode(e.target.value.toUpperCase())}
-                className="font-mono font-bold border-neutral-300 bg-white text-[#141213] dark:border-[#3A3035] dark:bg-[#211C1F] dark:text-white"
-                required
+                className="font-mono font-bold border-neutral-300 bg-white text-[#141213] disabled:opacity-60 dark:border-[#3A3035] dark:bg-[#211C1F] dark:text-white"
+                required={!editingRoom}
               />
             </div>
 
@@ -170,7 +197,11 @@ export function CreateRoomDialog({ onClose, onSubmit }: CreateRoomDialogProps) {
               disabled={isSubmitting}
               className="bg-[#ECCCD9] font-extrabold text-[#141213] hover:bg-[#E4BDD0]"
             >
-              {isSubmitting ? 'Creando Salón...' : 'Guardar Salón'}
+              {isSubmitting
+                ? 'Guardando...'
+                : editingRoom
+                  ? 'Guardar Cambios del Salón'
+                  : 'Crear Salón'}
             </Button>
           </div>
         </form>

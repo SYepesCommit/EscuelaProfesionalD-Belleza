@@ -6,6 +6,7 @@ import {
   Clock,
   Copy,
   DoorOpen,
+  Edit3,
   Fingerprint,
   LayoutGrid,
   Plus,
@@ -85,6 +86,7 @@ export function RoomScheduleBoard({
   const [duplicateTemplate, setDuplicateTemplate] =
     useState<ClassScheduleItem | null>(null);
   const [isCreateRoomOpen, setIsCreateRoomOpen] = useState(false);
+  const [editingRoom, setEditingRoom] = useState<RoomItem | null>(null);
   const [activeScheduleId, setActiveScheduleId] = useState<string | null>(null);
   const [editingRoomCapacity, setEditingRoomCapacity] = useState<number | null>(
     null
@@ -188,7 +190,10 @@ export function RoomScheduleBoard({
               <Button
                 variant="outline"
                 size={isTouchMode ? 'lg' : 'sm'}
-                onClick={() => setIsCreateRoomOpen(true)}
+                onClick={() => {
+                  setEditingRoom(null);
+                  setIsCreateRoomOpen(true);
+                }}
                 className="font-bold dark:border-[#3A3035] dark:bg-[#252023] dark:text-white"
               >
                 <DoorOpen className="h-4 w-4" />
@@ -326,36 +331,51 @@ export function RoomScheduleBoard({
           </div>
           <div className="flex flex-wrap items-center gap-2.5 text-xs font-semibold">
             {onUpdateRoom && (
-              <div className="flex items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3 py-1 shadow-2xs dark:border-[#3A3035] dark:bg-[#141213]">
-                <span className="text-[#141213] dark:text-[#E5D8DF]">
-                  Capacidad (Personas):
-                </span>
-                <Input
-                  type="number"
-                  min={1}
-                  max={100}
-                  className="h-7 w-16 text-center text-xs font-extrabold border-neutral-300 bg-white text-[#141213] dark:border-[#3A3035] dark:bg-[#221D20] dark:text-white"
-                  value={editingRoomCapacity ?? currentRoom.capacity}
-                  onChange={(e) =>
-                    setEditingRoomCapacity(Number(e.target.value))
-                  }
-                />
+              <>
                 <Button
+                  type="button"
                   size="sm"
-                  variant="pink"
-                  className="h-7 px-2.5 text-[11px] font-extrabold bg-[#ECCCD9] text-[#141213]"
-                  onClick={() =>
-                    void onUpdateRoom({
-                      roomId: currentRoom.id,
-                      name: currentRoom.name,
-                      capacity: editingRoomCapacity ?? currentRoom.capacity,
-                      description: currentRoom.description ?? undefined,
-                    })
-                  }
+                  variant="outline"
+                  onClick={() => {
+                    setEditingRoom(currentRoom);
+                    setIsCreateRoomOpen(true);
+                  }}
+                  className="h-9 gap-1.5 border-[#D9AFC2] bg-white px-3 text-xs font-bold text-[#141213] hover:bg-[#FAF0F5] dark:border-[#3A3035] dark:bg-[#141213] dark:text-[#ECCCD9]"
                 >
-                  Guardar Cupo
+                  <Edit3 className="h-3.5 w-3.5" />
+                  Editar Salón
                 </Button>
-              </div>
+                <div className="flex items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3 py-1 shadow-2xs dark:border-[#3A3035] dark:bg-[#141213]">
+                  <span className="text-[#141213] dark:text-[#E5D8DF]">
+                    Capacidad (Personas):
+                  </span>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={100}
+                    className="h-7 w-16 text-center text-xs font-extrabold border-neutral-300 bg-white text-[#141213] dark:border-[#3A3035] dark:bg-[#221D20] dark:text-white"
+                    value={editingRoomCapacity ?? currentRoom.capacity}
+                    onChange={(e) =>
+                      setEditingRoomCapacity(Number(e.target.value))
+                    }
+                  />
+                  <Button
+                    size="sm"
+                    variant="pink"
+                    className="h-7 px-2.5 text-[11px] font-extrabold bg-[#ECCCD9] text-[#141213]"
+                    onClick={() =>
+                      void onUpdateRoom({
+                        roomId: currentRoom.id,
+                        name: currentRoom.name,
+                        capacity: editingRoomCapacity ?? currentRoom.capacity,
+                        description: currentRoom.description ?? undefined,
+                      })
+                    }
+                  >
+                    Guardar Cupo
+                  </Button>
+                </div>
+              </>
             )}
             {isAdmin && onDeleteRoom && (
               <Button
@@ -518,10 +538,15 @@ export function RoomScheduleBoard({
         />
       )}
 
-      {isCreateRoomOpen && onCreateRoom && (
+      {isCreateRoomOpen && (onCreateRoom || onUpdateRoom) && (
         <CreateRoomDialog
-          onClose={() => setIsCreateRoomOpen(false)}
-          onSubmit={onCreateRoom}
+          editingRoom={editingRoom}
+          onClose={() => {
+            setIsCreateRoomOpen(false);
+            setEditingRoom(null);
+          }}
+          onSubmit={onCreateRoom || (async () => {})}
+          onUpdate={onUpdateRoom}
         />
       )}
 

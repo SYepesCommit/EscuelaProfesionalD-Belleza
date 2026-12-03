@@ -166,19 +166,73 @@ export function CreateScheduleDialog({
     });
   };
 
-  // Inscribir rápidamente todas las alumnas habilitadas del programa seleccionado
+  const [studentNotice, setStudentNotice] = useState<string | null>(null);
+
+  // Inscribir rápidamente todas las alumnas habilitadas cuyo programa coincida por palabras clave
   const handleSelectProgramGroup = (programQuery: string) => {
     setErrorMsg(null);
-    const q = programQuery.toLowerCase();
-    const matchingEnabled = students.filter(
-      (s) => !s.isBlocked && s.programName.toLowerCase().includes(q)
-    );
+    setStudentNotice(null);
+    const stopWords = new Set(['en', 'de', 'y', 'para', 'con', 'profesional', 'tecnico', 'técnico', 'especializacion', 'especialización', 'master', 'integral']);
+    const keywords = programQuery
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .split(/\s+/)
+      .filter((w) => w.length >= 4 && !stopWords.has(w));
+
+    const matchingEnabled = students.filter((s) => {
+      if (s.isBlocked) return false;
+      const stProg = s.programName
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      if (stProg.includes(programQuery.toLowerCase())) return true;
+      return keywords.some((kw) => stProg.includes(kw));
+    });
+
+    if (matchingEnabled.length === 0) {
+      setStudentNotice(
+        `No se encontraron alumnas habilitadas en el programa "${programQuery}". Puedes usar "Seleccionar Todas" o marcarlas manualmente abajo.`
+      );
+      return;
+    }
+
     const currentSet = new Set(selectedStudents);
+    let added = 0;
     for (const st of matchingEnabled) {
       if (currentSet.size >= maxStudents) break;
-      currentSet.add(st.id);
+      if (!currentSet.has(st.id)) {
+        currentSet.add(st.id);
+        added++;
+      }
     }
     setSelectedStudents(Array.from(currentSet));
+    setStudentNotice(
+      added > 0
+        ? `Se inscribieron ${added} alumna(s) del programa.`
+        : `Las ${matchingEnabled.length} alumna(s) de este programa ya estaban seleccionadas.`
+    );
+  };
+
+  const handleSelectAllEnabled = () => {
+    setErrorMsg(null);
+    setStudentNotice(null);
+    const enabled = filteredStudents.filter((s) => !s.isBlocked);
+    if (enabled.length === 0) {
+      setStudentNotice('No hay alumnas habilitadas disponibles en esta lista.');
+      return;
+    }
+    const currentSet = new Set(selectedStudents);
+    let added = 0;
+    for (const st of enabled) {
+      if (currentSet.size >= maxStudents) break;
+      if (!currentSet.has(st.id)) {
+        currentSet.add(st.id);
+        added++;
+      }
+    }
+    setSelectedStudents(Array.from(currentSet));
+    setStudentNotice(`Total seleccionadas: ${currentSet.size} de ${maxStudents} cupos.`);
   };
 
   // Pre-detección en vivo de cruce de salón o docente en la fecha principal
@@ -707,12 +761,22 @@ export function CreateScheduleDialog({
                   className="inline-flex items-center gap-1 rounded-xl border border-[#141213]/20 bg-[#ECCCD9] px-3 py-1.5 text-xs font-extrabold text-[#141213] transition hover:bg-[#e4bdd0]"
                 >
                   <UserPlus className="h-3.5 w-3.5" />
-                  Inscribir Grupo de este Programa
+                  Inscribir Grupo del Programa
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSelectAllEnabled}
+                  className="inline-flex items-center gap-1 rounded-xl border border-neutral-300 bg-white px-3 py-1.5 text-xs font-bold text-[#141213] transition hover:bg-[#FAF0F5] dark:border-[#3A3035] dark:bg-[#161315] dark:text-[#ECCCD9]"
+                >
+                  Seleccionar Todas
                 </button>
                 {selectedStudents.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setSelectedStudents([])}
+                    onClick={() => {
+                      setSelectedStudents([]);
+                      setStudentNotice(null);
+                    }}
                     className="rounded-xl border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-bold text-neutral-600 hover:bg-neutral-100 dark:border-[#3A3035] dark:bg-[#161315] dark:text-[#C4B5BC]"
                   >
                     Limpiar ({selectedStudents.length})
@@ -720,6 +784,12 @@ export function CreateScheduleDialog({
                 )}
               </div>
             </div>
+
+            {studentNotice && (
+              <div className="rounded-xl border border-[#E4BDD0] bg-[#FAF0F5] px-3 py-2 text-xs font-semibold text-[#141213] dark:border-[#3A3035] dark:bg-[#1A1618] dark:text-[#ECCCD9]">
+                {studentNotice}
+              </div>
+            )}
 
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-neutral-400" />
@@ -731,28 +801,62 @@ export function CreateScheduleDialog({
               />
             </div>
 
-            <div className="max-h-36 overflow-y-auto rounded-xl border border-neutral-200 bg-white p-2.5 dark:border-[#3A3035] dark:bg-[#161315]">
-              <div className="flex flex-wrap gap-1.5">
-                {filteredStudents.map((st) => {
-                  const isSelected = selectedStudents.includes(st.id);
-                  return (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onClick={() => handleToggleStudent(st.id)}
-                      className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${
-                        isSelected
-                          ? 'border-[#141213] bg-[#141213] text-[#ECCCD9] shadow-2xs dark:border-[#ECCCD9] dark:bg-[#ECCCD9] dark:text-[#141213]'
-                          : st.isBlocked
-                            ? 'border-red-300 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950/60 dark:text-red-200'
-                            : 'border-neutral-300 bg-[#FAF7F9] text-[#141213] hover:bg-[#ECCCD9]/50 dark:border-[#3A3035] dark:bg-[#221D20] dark:text-[#E5D8DF]'
-                      }`}
-                    >
-                      {st.fullName} {st.isBlocked ? '• ⚠️ Bloqueada' : ''}
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="max-h-52 overflow-y-auto rounded-xl border border-neutral-200 bg-white p-2.5 dark:border-[#3A3035] dark:bg-[#161315]">
+              {filteredStudents.length === 0 ? (
+                <div className="py-4 text-center text-xs text-neutral-500">
+                  No hay alumnas que coincidan con la búsqueda.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {filteredStudents.map((st) => {
+                    const isSelected = selectedStudents.includes(st.id);
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => handleToggleStudent(st.id)}
+                        className={`flex items-center justify-between gap-2 rounded-xl border p-2.5 text-left transition ${
+                          isSelected
+                            ? 'border-[#141213] bg-[#141213] text-white shadow-2xs dark:border-[#ECCCD9] dark:bg-[#ECCCD9] dark:!text-[#141213]'
+                            : st.isBlocked
+                              ? 'border-red-300 bg-red-50/70 text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200'
+                              : 'border-neutral-200 bg-[#FAF7F9] text-[#141213] hover:border-[#D9AFC2] hover:bg-[#FAF0F5] dark:border-[#332B2F] dark:bg-[#201B1E] dark:text-[#E5D8DF]'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-xs font-bold">
+                            {st.fullName}
+                          </div>
+                          <div
+                            className={`truncate text-[10px] ${
+                              isSelected
+                                ? 'text-[#ECCCD9] dark:!text-[#141213]/80'
+                                : 'text-neutral-500 dark:text-[#B8A8B0]'
+                            }`}
+                          >
+                            CC {st.documentId} • {st.programName}
+                          </div>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            isSelected
+                              ? 'bg-[#ECCCD9] text-[#141213] dark:bg-[#141213] dark:!text-[#ECCCD9]'
+                              : st.isBlocked
+                                ? 'bg-red-200 text-red-900 dark:bg-red-900 dark:text-red-100'
+                                : 'bg-white text-neutral-600 border border-neutral-200 dark:bg-[#161315] dark:text-neutral-300 dark:border-[#3A3035]'
+                          }`}
+                        >
+                          {isSelected
+                            ? '✓ Inscrita'
+                            : st.isBlocked
+                              ? 'Bloqueada'
+                              : '+ Inscribir'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
 
