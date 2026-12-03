@@ -25,6 +25,7 @@ import { StudentItem } from '@/interfaces/student.interface';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { getColombianHolidayName } from '@/lib/colombian-holidays';
 
 interface CreateScheduleDialogProps {
   rooms: RoomItem[];
@@ -129,10 +130,14 @@ export function CreateScheduleDialog({
 
   const [enableRepeat, setEnableRepeat] = useState<boolean>(false);
   const [customRepeatCount, setCustomRepeatCount] = useState<number>(4);
+  const [skipColombianHolidays, setSkipColombianHolidays] = useState<boolean>(true);
   const [repeatDaysOfWeek, setRepeatDaysOfWeek] = useState<number[]>(() => {
     const d = new Date();
     return [d.getDay()];
   });
+  const [editedSessionDates, setEditedSessionDates] = useState<Record<number, string>>({});
+  const [apiHolidaysMap, setApiHolidaysMap] = useState<Record<string, string>>({});
+  const [holidaySource, setHolidaySource] = useState<'loading' | 'nager-api' | 'local-emiliani'>('loading');
   const [maxStudents, setMaxStudents] = useState<number>(
     initialTemplate?.maxStudents || 15
   );
@@ -158,6 +163,98 @@ export function CreateScheduleDialog({
       setTeacherId(teachers[0].id);
     }
   }, [teacherId, teachers]);
+
+  // Escaneo automático de festivos de Colombia vía /api/holidays (Nager.Date + respaldo local)
+  useEffect(() => {
+    const baseYear = classDate ? Number(classDate.slice(0, 4)) : new Date().getFullYear();
+    const years = Number.isInteger(baseYear) ? `${baseYear},${baseYear + 1}` : `${new Date().getFullYear()}`;
+    let cancelled = false;
+
+    fetch(`/api/holidays?years=${years}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { source?: 'nager-api' | 'local-emiliani'; holidays?: Record<string, string> } | null) => {
+        if (cancelled || !data?.holidays) return;
+        setApiHolidaysMap((prev) => ({ ...prev, ...data.holidays }));
+        setHolidaySource(data.source === 'nager-api' ? 'nager-api' : 'local-emiliani');
+      })
+      .catch(() => {
+        if (!cancelled) setHolidaySource('local-emiliani');
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [classDate]);
+
+  // Limpiar ediciones manuales si cambian las reglas base de repetición
+  useEffect(() => {
+    setEditedSessionDates({});
+  }, [classDate, customRepeatCount, repeatDaysOfWeek, skipColombianHolidays]);
+
+  const lookupHolidayName = (dateKey: string): string | null => {
+    if (apiHolidaysMap[dateKey]) return apiHolidaysMap[dateKey];
+    const parsed = new Date(`${dateKey}T12:00:00`);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return getColombianHolidayName(parsed);
+  };
+
+  const generatedSchedulePreview = useMemo(() => {
+    if (!classDate) {
+      return {
+        sessions: [] as Array<{ index: number; dateKey: string }>,
+        skippedHolidays: [] as Array<{ dateKey: string; label: string; name: string }>,
+      };
+    }
+
+    const base = new Date(`${classDate}T12:00:00`);
+    const daysSet = new Set(repeatDaysOfWeek);
+    const sessions: Array<{ index: number; dateKey: string }> = [];
+    const skippedHolidays: Array<{ dateKey: string; label: string; name: string }> = [];
+
+    for (let offset = 0; offset < 365 && sessions.length < customRepeatCount; offset++) {
+      const cand = new Date(base);
+      cand.setDate(cand.getDate() + offset);
+      if (!daysSet.has(cand.getDay())) continue;
+
+      const yyyy = cand.getFullYear();
+      const mm = String(cand.getMonth() + 1).padStart(2, '0');
+      const dd = String(cand.getDate()).padStart(2, '0');
+      const dateKey = `${yyyy}-${mm}-${dd}`;
+      const holidayName =
+        apiHolidaysMap[dateKey] ?? getColombianHolidayName(cand);
+
+      if (skipColombianHolidays && holidayName) {
+        const weekday = cand
+          .toLocaleDateString('es-CO', { weekday: 'short' })
+          .replace('.', '');
+        const shortDate = cand.toLocaleDateString('es-CO', {
+          day: '2-digit',
+          month: 'short',
+        });
+        skippedHolidays.push({
+          dateKey,
+          label: `${weekday} ${shortDate}`,
+          name: holidayName,
+        });
+        continue;
+      }
+
+      sessions.push({
+        index: sessions.length,
+        dateKey,
+      });
+    }
+
+    return { sessions, skippedHolidays };
+  }, [classDate, repeatDaysOfWeek, customRepeatCount, skipColombianHolidays, apiHolidaysMap]);
+
+  const finalSessionDates = useMemo(
+    () =>
+      generatedSchedulePreview.sessions.map(
+        (s) => editedSessionDates[s.index] || s.dateKey
+      ),
+    [generatedSchedulePreview.sessions, editedSessionDates]
+  );
 
   const handleSelectRoom = (id: string) => {
     setRoomId(id);
@@ -318,6 +415,9 @@ export function CreateScheduleDialog({
           ? Math.min(30, Math.max(1, Number(customRepeatCount) || 1))
           : undefined,
         repeatDaysOfWeek: enableRepeat ? repeatDaysOfWeek : undefined,
+        skipColombianHolidays: enableRepeat ? skipColombianHolidays : undefined,
+        customSessionDates:
+          enableRepeat && finalSessionDates.length > 0 ? finalSessionDates : undefined,
       });
       onClose();
     } catch (err) {
@@ -348,7 +448,7 @@ export function CreateScheduleDialog({
               <h2 className="truncate font-serif text-base sm:text-lg font-bold text-[#141213] dark:text-[#F5EEF1]">
                 {initialTemplate
                   ? `Duplicar Clase: ${initialTemplate.title}`
-                  : 'Programar Clase en Salón Físico'}
+                  : 'Programar Clase Presencial en Salón'}
               </h2>
               <p className="truncate text-xs text-neutral-600 dark:text-[#C4B5BC]">
                 Validación automática anti-cruce de salón y docente • Inscripción por grupo
@@ -588,6 +688,23 @@ export function CreateScheduleDialog({
               </div>
             </div>
 
+            {/* Aviso si la fecha de inicio elegida es festivo en Colombia */}
+            {classDate && (() => {
+              const holidayName = lookupHolidayName(classDate);
+              if (!holidayName) return null;
+              return (
+                <div className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/35 dark:text-amber-200">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span>
+                    La fecha seleccionada ({classDate}) es festivo en Colombia: <strong>{holidayName}</strong>.
+                    {enableRepeat && skipColombianHolidays
+                      ? ' Al repetir la clase, este día se omitirá automáticamente.'
+                      : ''}
+                  </span>
+                </div>
+              );
+            })()}
+
             {/* Botones rápidos de bloque horario */}
             <div>
               <span className="text-[11px] font-bold text-neutral-600 dark:text-[#C4B5BC]">
@@ -741,29 +858,151 @@ export function CreateScheduleDialog({
                     </div>
                   </div>
 
-                  {/* 3. Vista previa en vivo de las fechas exactas que se crearán */}
+                  {/* Opción de Festivos de Colombia */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F0DCE5] bg-[#FAF7F9] px-3 py-2 dark:border-[#2C2528] dark:bg-[#1E191C]">
+                    <label
+                      htmlFor="skip-holidays-toggle"
+                      className="flex items-center gap-2 text-xs font-bold text-[#141213] dark:text-[#F5EEF1] cursor-pointer"
+                    >
+                      <input
+                        id="skip-holidays-toggle"
+                        type="checkbox"
+                        checked={skipColombianHolidays}
+                        onChange={(e) => setSkipColombianHolidays(e.target.checked)}
+                        className="h-4 w-4 accent-[#141213] cursor-pointer"
+                      />
+                      <span>Omitir festivos oficiales de Colombia (recorrer al siguiente día)</span>
+                    </label>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#E4BDD0] bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#141213] dark:border-[#3A3035] dark:bg-[#161315] dark:text-[#ECCCD9]">
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          holidaySource === 'nager-api'
+                            ? 'bg-emerald-500'
+                            : holidaySource === 'loading'
+                              ? 'bg-amber-400 animate-pulse'
+                              : 'bg-[#ECCCD9]'
+                        }`}
+                      />
+                      {holidaySource === 'nager-api'
+                        ? 'API Festivos CO sincronizada'
+                        : holidaySource === 'loading'
+                          ? 'Escaneando festivos CO...'
+                          : 'Motor local Ley Emiliani'}
+                    </span>
+                  </div>
+
+                  {/* 3. Vista previa ordenada y editable de las fechas exactas */}
                   {classDate && (
-                    <div className="rounded-xl border border-[#E4BDD0]/80 bg-[#FAF3F6] px-3 py-2 text-[11px] text-[#141213] dark:border-[#332B2F] dark:bg-[#201B1E] dark:text-[#ECCCD9]">
-                      <span className="font-bold">Fechas que se agendarán ({customRepeatCount}): </span>
-                      {(() => {
-                        const base = new Date(`${classDate}T12:00:00`);
-                        const daysSet = new Set(repeatDaysOfWeek);
-                        const preview: string[] = [];
-                        for (let offset = 0; offset < 365 && preview.length < customRepeatCount; offset++) {
-                          const cand = new Date(base);
-                          cand.setDate(cand.getDate() + offset);
-                          if (daysSet.has(cand.getDay())) {
-                            preview.push(
-                              cand.toLocaleDateString('es-CO', {
-                                weekday: 'short',
-                                day: 'numeric',
+                    <div className="space-y-3 rounded-2xl border border-[#E4BDD0] bg-gradient-to-b from-[#FAF3F6] to-white p-3.5 text-[#141213] shadow-2xs dark:border-[#332B2F] dark:from-[#201B1E] dark:to-[#181416] dark:text-[#ECCCD9]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4BDD0]/60 pb-2 dark:border-[#332B2F]">
+                        <div className="flex items-center gap-2">
+                          <span className="inline-flex h-6 items-center rounded-lg bg-[#141213] px-2.5 text-[11px] font-black text-[#ECCCD9] dark:bg-[#ECCCD9] dark:text-[#141213]">
+                            {finalSessionDates.length} {finalSessionDates.length === 1 ? 'Sesión' : 'Sesiones'}
+                          </span>
+                          <span className="text-xs font-extrabold">
+                            3. Cronograma de Fechas (editable por sesión)
+                          </span>
+                        </div>
+                        {Object.keys(editedSessionDates).length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setEditedSessionDates({})}
+                            className="rounded-lg border border-[#D9AFC2] bg-white px-2.5 py-1 text-[10px] font-extrabold text-[#141213] transition hover:bg-[#ECCCD9] dark:border-[#3A3035] dark:bg-[#221D20] dark:text-[#ECCCD9]"
+                          >
+                            Restablecer fechas
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        {generatedSchedulePreview.sessions.map((item) => {
+                          const currentDateKey = editedSessionDates[item.index] || item.dateKey;
+                          const isManuallyEdited = Boolean(
+                            editedSessionDates[item.index] &&
+                              editedSessionDates[item.index] !== item.dateKey
+                          );
+                          const dateObj = new Date(`${currentDateKey}T12:00:00`);
+                          const weekday = Number.isNaN(dateObj.getTime())
+                            ? ''
+                            : dateObj
+                                .toLocaleDateString('es-CO', { weekday: 'long' })
+                                .replace(/^\w/, (c) => c.toUpperCase());
+                          const niceDate = Number.isNaN(dateObj.getTime())
+                            ? currentDateKey
+                            : dateObj.toLocaleDateString('es-CO', {
+                                day: '2-digit',
                                 month: 'short',
-                              })
-                            );
-                          }
-                        }
-                        return preview.join(' • ');
-                      })()}
+                                year: 'numeric',
+                              });
+                          const holidayName = lookupHolidayName(currentDateKey);
+
+                          return (
+                            <div
+                              key={item.index}
+                              className={`flex flex-col gap-1.5 rounded-xl border p-2.5 transition ${
+                                holidayName
+                                  ? 'border-amber-300 bg-amber-50/90 text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/30 dark:text-amber-200'
+                                  : isManuallyEdited
+                                    ? 'border-[#D1789F] bg-[#FDF5F9] text-[#141213] dark:border-[#ECCCD9]/60 dark:bg-[#261D22] dark:text-[#F5EEF1]'
+                                    : 'border-[#E4BDD0]/90 bg-white text-[#141213] dark:border-[#3A3035] dark:bg-[#161315] dark:text-[#F5EEF1]'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1.5">
+                                <span className="inline-flex items-center gap-1 text-[11px] font-black">
+                                  <span className="flex h-5 w-5 items-center justify-center rounded-md bg-[#141213] text-[10px] font-black text-[#ECCCD9] dark:bg-[#ECCCD9] dark:text-[#141213]">
+                                    {item.index + 1}
+                                  </span>
+                                  <span>{weekday}</span>
+                                </span>
+                                <div className="flex items-center gap-1">
+                                  {isManuallyEdited && (
+                                    <span className="rounded-full bg-[#ECCCD9] px-1.5 py-0.5 text-[9px] font-black text-[#141213]">
+                                      Movida
+                                    </span>
+                                  )}
+                                  {holidayName && (
+                                    <span className="rounded-full bg-amber-200/90 px-1.5 py-0.5 text-[9px] font-black text-amber-950 dark:bg-amber-800/70 dark:text-amber-100">
+                                      Festivo
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="text-[11px] font-semibold text-neutral-600 dark:text-[#C4B5BC]">
+                                {niceDate}
+                                {holidayName ? ` • ${holidayName}` : ''}
+                              </div>
+
+                              <input
+                                type="date"
+                                value={currentDateKey}
+                                onChange={(e) => {
+                                  const nextVal = e.target.value;
+                                  if (!nextVal) return;
+                                  setEditedSessionDates((prev) => ({
+                                    ...prev,
+                                    [item.index]: nextVal,
+                                  }));
+                                }}
+                                aria-label={`Cambiar fecha sesión ${item.index + 1}`}
+                                className="h-7 w-full rounded-lg border border-neutral-300/90 bg-neutral-50 px-2 text-[11px] font-bold text-[#141213] outline-none focus:border-[#141213] dark:border-[#3A3035] dark:bg-[#201B1E] dark:text-white dark:focus:border-[#ECCCD9]"
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {generatedSchedulePreview.skippedHolidays.length > 0 && (
+                        <div className="flex items-start gap-2 rounded-xl border border-amber-300/90 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-950 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-200">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                          <span>
+                            <strong>Festivos de Colombia omitidos automáticamente:</strong>{' '}
+                            {generatedSchedulePreview.skippedHolidays
+                              .map((h) => `${h.label} (${h.name})`)
+                              .join(' • ')}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

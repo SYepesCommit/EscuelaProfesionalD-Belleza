@@ -72,6 +72,8 @@ export interface CreateSchedulePayload {
   repeatMode?: ScheduleRepeatMode;
   customRepeatCount?: number;
   repeatDaysOfWeek?: number[];
+  skipColombianHolidays?: boolean;
+  customSessionDates?: string[];
 }
 
 export interface UpdateSchedulePayload {

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { recordAuditLog } from '@/lib/audit';
 import { ensureSeededDatabase } from '@/lib/seed';
+import { isColombianHoliday } from '@/lib/colombian-holidays';
 import { ClassScheduleItem, ScheduleRepeatMode } from '@/interfaces/schedule.interface';
 
 const createScheduleSchema = z.object({
@@ -29,6 +30,12 @@ const createScheduleSchema = z.object({
     .default('SINGLE'),
   customRepeatCount: z.number().int().min(1).max(30).optional(),
   repeatDaysOfWeek: z.array(z.number().int().min(0).max(6)).optional(),
+  skipColombianHolidays: z.boolean().optional().default(true),
+  customSessionDates: z
+    .array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))
+    .min(1)
+    .max(30)
+    .optional(),
   operatorUserId: z.string().min(1),
 });
 
@@ -57,20 +64,45 @@ function getDayOffsetsForRepeatMode(
   mode: ScheduleRepeatMode,
   baseStart: Date,
   customRepeatCount?: number,
-  repeatDaysOfWeek?: number[]
+  repeatDaysOfWeek?: number[],
+  skipColombianHolidays = true
 ): number[] {
   const safeCount = Math.min(30, Math.max(1, Math.round(customRepeatCount || 1)));
+  const isAllowedDate = (offset: number) => {
+    if (!skipColombianHolidays) return true;
+    const cand = new Date(baseStart);
+    cand.setDate(cand.getDate() + offset);
+    return !isColombianHoliday(cand);
+  };
+
+  const collectDailyOffsets = (count: number) => {
+    const res: number[] = [];
+    for (let d = 0; d < 365 && res.length < count; d++) {
+      if (isAllowedDate(d)) res.push(d);
+    }
+    return res.length > 0 ? res : [0];
+  };
+
+  const collectWeeklyOffsets = (count: number) => {
+    const res: number[] = [];
+    for (let w = 0; w < 60 && res.length < count; w++) {
+      const d = w * 7;
+      if (isAllowedDate(d)) res.push(d);
+    }
+    return res.length > 0 ? res : [0];
+  };
+
   switch (mode) {
     case 'DAILY_3':
-      return [0, 1, 2];
+      return collectDailyOffsets(3);
     case 'DAILY_5':
-      return [0, 1, 2, 3, 4];
+      return collectDailyOffsets(5);
     case 'WEEKLY_4':
-      return [0, 7, 14, 21];
+      return collectWeeklyOffsets(4);
     case 'CUSTOM_DAILY':
-      return Array.from({ length: safeCount }, (_, idx) => idx);
+      return collectDailyOffsets(safeCount);
     case 'CUSTOM_WEEKLY':
-      return Array.from({ length: safeCount }, (_, idx) => idx * 7);
+      return collectWeeklyOffsets(safeCount);
     case 'CUSTOM_DAYS': {
       const daysSet = new Set(
         repeatDaysOfWeek && repeatDaysOfWeek.length > 0
@@ -81,7 +113,7 @@ function getDayOffsetsForRepeatMode(
       for (let dayOffset = 0; dayOffset < 365 && offsets.length < safeCount; dayOffset++) {
         const candidate = new Date(baseStart);
         candidate.setDate(candidate.getDate() + dayOffset);
-        if (daysSet.has(candidate.getDay())) {
+        if (daysSet.has(candidate.getDay()) && (!skipColombianHolidays || !isColombianHoliday(candidate))) {
           offsets.push(dayOffset);
         }
       }
@@ -252,12 +284,27 @@ export async function POST(request: Request) {
       );
     }
 
-    const offsets = getDayOffsetsForRepeatMode(
-      data.repeatMode,
-      baseStart,
-      data.customRepeatCount,
-      data.repeatDaysOfWeek
-    );
+    let offsets: number[];
+    if (data.customSessionDates && data.customSessionDates.length > 0) {
+      const baseUtcMidnight = Date.UTC(
+        baseStart.getFullYear(),
+        baseStart.getMonth(),
+        baseStart.getDate()
+      );
+      offsets = data.customSessionDates.map((dateStr) => {
+        const [y, m, d] = dateStr.split('-').map(Number);
+        const targetUtcMidnight = Date.UTC(y, m - 1, d);
+        return Math.round((targetUtcMidnight - baseUtcMidnight) / 86_400_000);
+      });
+    } else {
+      offsets = getDayOffsetsForRepeatMode(
+        data.repeatMode,
+        baseStart,
+        data.customRepeatCount,
+        data.repeatDaysOfWeek,
+        data.skipColombianHolidays
+      );
+    }
     const sessionsToCreate = offsets.map((dayOffset) => {
       const s = new Date(baseStart);
       s.setDate(s.getDate() + dayOffset);
