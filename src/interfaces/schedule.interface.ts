@@ -1,4 +1,10 @@
-export type ScheduleRepeatMode = 'SINGLE' | 'DAILY_3' | 'DAILY_5' | 'WEEKLY_4';
+export type ScheduleRepeatMode =
+  | 'SINGLE'
+  | 'DAILY_3'
+  | 'DAILY_5'
+  | 'WEEKLY_4'
+  | 'CUSTOM_DAILY'
+  | 'CUSTOM_WEEKLY';
 
 export interface RoomItem {
   id: string;
@@ -63,6 +69,7 @@ export interface CreateSchedulePayload {
   studentIds: string[];
   notes?: string;
   repeatMode?: ScheduleRepeatMode;
+  customRepeatCount?: number;
 }
 
 export interface UpdateSchedulePayload {

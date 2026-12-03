@@ -8,7 +8,7 @@ import { ClassScheduleItem, ScheduleRepeatMode } from '@/interfaces/schedule.int
 const createScheduleSchema = z.object({
   roomId: z.string().min(1),
   teacherId: z.string().min(1),
-  title: z.string().min(3),
+  title: z.string().optional().default(''),
   courseName: z.string().min(3),
   startTime: z.string().min(1),
   endTime: z.string().min(1),
@@ -16,9 +16,17 @@ const createScheduleSchema = z.object({
   studentIds: z.array(z.string()).default([]),
   notes: z.string().optional(),
   repeatMode: z
-    .enum(['SINGLE', 'DAILY_3', 'DAILY_5', 'WEEKLY_4'])
+    .enum([
+      'SINGLE',
+      'DAILY_3',
+      'DAILY_5',
+      'WEEKLY_4',
+      'CUSTOM_DAILY',
+      'CUSTOM_WEEKLY',
+    ])
     .optional()
     .default('SINGLE'),
+  customRepeatCount: z.number().int().min(1).max(30).optional(),
   operatorUserId: z.string().min(1),
 });
 
@@ -43,7 +51,11 @@ const deleteScheduleSchema = z.object({
   operatorUserId: z.string().min(1),
 });
 
-function getDayOffsetsForRepeatMode(mode: ScheduleRepeatMode): number[] {
+function getDayOffsetsForRepeatMode(
+  mode: ScheduleRepeatMode,
+  customRepeatCount?: number
+): number[] {
+  const safeCount = Math.min(30, Math.max(1, Math.round(customRepeatCount || 1)));
   switch (mode) {
     case 'DAILY_3':
       return [0, 1, 2];
@@ -51,6 +63,10 @@ function getDayOffsetsForRepeatMode(mode: ScheduleRepeatMode): number[] {
       return [0, 1, 2, 3, 4];
     case 'WEEKLY_4':
       return [0, 7, 14, 21];
+    case 'CUSTOM_DAILY':
+      return Array.from({ length: safeCount }, (_, idx) => idx);
+    case 'CUSTOM_WEEKLY':
+      return Array.from({ length: safeCount }, (_, idx) => idx * 7);
     case 'SINGLE':
     default:
       return [0];
@@ -216,7 +232,10 @@ export async function POST(request: Request) {
       );
     }
 
-    const offsets = getDayOffsetsForRepeatMode(data.repeatMode);
+    const offsets = getDayOffsetsForRepeatMode(
+      data.repeatMode,
+      data.customRepeatCount
+    );
     const sessionsToCreate = offsets.map((dayOffset) => {
       const s = new Date(baseStart);
       s.setDate(s.getDate() + dayOffset);
@@ -238,14 +257,15 @@ export async function POST(request: Request) {
       }
     }
 
+    const baseTitle = data.title.trim() || data.courseName.trim();
     const createdList = await prisma.$transaction(async (tx) => {
       const results = [];
       for (let i = 0; i < sessionsToCreate.length; i++) {
         const session = sessionsToCreate[i];
         const sessionTitle =
           sessionsToCreate.length > 1
-            ? `${data.title} (Sesión ${i + 1}/${sessionsToCreate.length})`
-            : data.title;
+            ? `${baseTitle} (Sesión ${i + 1}/${sessionsToCreate.length})`
+            : baseTitle;
 
         const schedule = await tx.classSchedule.create({
           data: {

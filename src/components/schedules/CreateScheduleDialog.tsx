@@ -117,6 +117,9 @@ export function CreateScheduleDialog({
   });
 
   const [repeatMode, setRepeatMode] = useState<ScheduleRepeatMode>('SINGLE');
+  const [enableRepeat, setEnableRepeat] = useState<boolean>(false);
+  const [customRepeatCount, setCustomRepeatCount] = useState<number>(2);
+  const [customInterval, setCustomInterval] = useState<'DAILY' | 'WEEKLY'>('WEEKLY');
   const [maxStudents, setMaxStudents] = useState<number>(
     initialTemplate?.maxStudents || 15
   );
@@ -216,7 +219,7 @@ export function CreateScheduleDialog({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    if (!roomId || !teacherId || !title.trim() || !courseName.trim() || !classDate) {
+    if (!roomId || !teacherId || !courseName.trim() || !classDate) {
       setErrorMsg('Complete todos los campos obligatorios.');
       return;
     }
@@ -229,19 +232,26 @@ export function CreateScheduleDialog({
       return;
     }
 
+    const effectiveRepeatMode: ScheduleRepeatMode = enableRepeat ? repeatMode : 'SINGLE';
+    const isCustomRepeat =
+      effectiveRepeatMode === 'CUSTOM_DAILY' || effectiveRepeatMode === 'CUSTOM_WEEKLY';
+
     setIsSubmitting(true);
     try {
       await onSubmit({
         roomId,
         teacherId,
-        title: title.trim(),
+        title: title.trim() || courseName.trim(),
         courseName: courseName.trim(),
         startTime: startIso,
         endTime: endIso,
         maxStudents,
         studentIds: selectedStudents,
         notes: notes.trim() || undefined,
-        repeatMode,
+        repeatMode: effectiveRepeatMode,
+        customRepeatCount: isCustomRepeat
+          ? Math.min(30, Math.max(1, Number(customRepeatCount) || 1))
+          : undefined,
       });
       onClose();
     } catch (err) {
@@ -439,14 +449,13 @@ export function CreateScheduleDialog({
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <Label className="text-xs font-bold text-[#141213] dark:text-[#F5EEF1]">
-                  Tema Específico de la Clase *
+                  Tema Específico de la Clase (Opcional)
                 </Label>
                 <Input
-                  placeholder="Ej: Práctica de Balayage, Matices y Decoloración"
+                  placeholder="Opcional (si se deja vacío usa el programa)"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   className="mt-1 h-10 text-xs font-semibold border-neutral-300 bg-white text-[#141213] dark:border-[#3A3035] dark:bg-[#161315] dark:text-white"
-                  required
                 />
               </div>
 
@@ -543,32 +552,139 @@ export function CreateScheduleDialog({
               </div>
             </div>
 
-            {/* Selector de Repetición / Varios Días */}
-            <div className="pt-1">
-              <span className="flex items-center gap-1.5 text-[11px] font-extrabold text-[#141213] dark:text-[#ECCCD9]">
-                <Repeat className="h-3.5 w-3.5" />
-                ¿Repetir esta clase automáticamente con las mismas alumnas?
-              </span>
-              <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {REPEAT_OPTIONS.map((opt) => {
-                  const active = repeatMode === opt.key;
-                  return (
-                    <button
-                      key={opt.key}
-                      type="button"
-                      onClick={() => setRepeatMode(opt.key)}
-                      className={`flex flex-col rounded-xl border p-2.5 text-left transition ${
-                        active
-                          ? 'border-[#141213] bg-[#ECCCD9] text-[#141213] shadow-2xs dark:border-[#ECCCD9]'
-                          : 'border-neutral-300 bg-white text-neutral-700 dark:border-[#3A3035] dark:bg-[#161315] dark:text-[#C4B5BC]'
-                      }`}
-                    >
-                      <span className="text-xs font-extrabold">{opt.label}</span>
-                      <span className="text-[10px] opacity-80">{opt.desc}</span>
-                    </button>
-                  );
-                })}
+            {/* Repetición Opcional (Solo si el usuario decide repetir la clase) */}
+            <div className="pt-1 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E4BDD0] bg-white/80 px-3 py-2 dark:border-[#3A3035] dark:bg-[#161315]">
+                <label
+                  htmlFor="enable-repeat-toggle"
+                  className="flex items-center gap-2 text-xs font-bold text-[#141213] dark:text-[#ECCCD9] cursor-pointer"
+                >
+                  <Repeat className="h-3.5 w-3.5" />
+                  <span>Repetir esta clase automáticamente (Opcional)</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-medium text-neutral-500 dark:text-[#B8A8B0]">
+                    {enableRepeat ? 'Activado' : 'Solo 1 sesión'}
+                  </span>
+                  <input
+                    id="enable-repeat-toggle"
+                    type="checkbox"
+                    checked={enableRepeat}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setEnableRepeat(checked);
+                      if (checked && repeatMode === 'SINGLE') {
+                        setRepeatMode(
+                          customInterval === 'DAILY' ? 'CUSTOM_DAILY' : 'CUSTOM_WEEKLY'
+                        );
+                      }
+                    }}
+                    className="h-4 w-4 accent-[#141213] cursor-pointer"
+                  />
+                </div>
               </div>
+
+              {enableRepeat && (
+                <div className="space-y-2.5 rounded-xl border border-[#E4BDD0] bg-white p-3 dark:border-[#3A3035] dark:bg-[#161315]">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {[
+                      {
+                        key: 'CUSTOM' as const,
+                        label: 'Cantidad Personalizada',
+                        desc: 'Elige cuántas clases',
+                      },
+                      ...REPEAT_OPTIONS.filter((o) => o.key !== 'SINGLE'),
+                    ].map((opt) => {
+                      const isCustomOpt = opt.key === 'CUSTOM';
+                      const active = isCustomOpt
+                        ? repeatMode === 'CUSTOM_DAILY' || repeatMode === 'CUSTOM_WEEKLY'
+                        : repeatMode === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => {
+                            if (isCustomOpt) {
+                              setRepeatMode(
+                                customInterval === 'DAILY'
+                                  ? 'CUSTOM_DAILY'
+                                  : 'CUSTOM_WEEKLY'
+                              );
+                            } else {
+                              setRepeatMode(opt.key as ScheduleRepeatMode);
+                            }
+                          }}
+                          className={`flex flex-col rounded-xl border p-2.5 text-left transition ${
+                            active
+                              ? 'border-[#141213] bg-[#ECCCD9] text-[#141213] shadow-2xs dark:border-[#ECCCD9]'
+                              : 'border-neutral-300 bg-[#FAF7F9] text-neutral-700 dark:border-[#3A3035] dark:bg-[#201B1E] dark:text-[#C4B5BC]'
+                          }`}
+                        >
+                          <span className="text-xs font-extrabold">{opt.label}</span>
+                          <span className="text-[10px] opacity-80">{opt.desc}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {(repeatMode === 'CUSTOM_DAILY' || repeatMode === 'CUSTOM_WEEKLY') && (
+                    <div className="grid grid-cols-1 gap-2.5 border-t border-[#F0DCE5] pt-2.5 sm:grid-cols-2 items-end dark:border-[#2C2528]">
+                      <div>
+                        <Label className="text-xs font-bold text-[#141213] dark:text-white">
+                          ¿Cuántas clases en total? (1 a 30)
+                        </Label>
+                        <Input
+                          type="number"
+                          min={1}
+                          max={30}
+                          value={customRepeatCount}
+                          onChange={(e) =>
+                            setCustomRepeatCount(
+                              Math.min(30, Math.max(1, Number(e.target.value) || 1))
+                            )
+                          }
+                          className="mt-1 h-9 text-xs font-bold"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-xs font-bold text-[#141213] dark:text-white">
+                          Frecuencia entre sesiones
+                        </Label>
+                        <div className="mt-1 grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCustomInterval('DAILY');
+                              setRepeatMode('CUSTOM_DAILY');
+                            }}
+                            className={`h-9 rounded-xl border text-xs font-bold transition ${
+                              customInterval === 'DAILY'
+                                ? 'border-[#141213] bg-[#141213] text-[#ECCCD9] dark:border-[#ECCCD9] dark:bg-[#ECCCD9] dark:!text-[#141213]'
+                                : 'border-neutral-300 bg-white text-neutral-700 dark:border-[#3A3035] dark:bg-[#201B1E] dark:text-white'
+                            }`}
+                          >
+                            Cada Día
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCustomInterval('WEEKLY');
+                              setRepeatMode('CUSTOM_WEEKLY');
+                            }}
+                            className={`h-9 rounded-xl border text-xs font-bold transition ${
+                              customInterval === 'WEEKLY'
+                                ? 'border-[#141213] bg-[#141213] text-[#ECCCD9] dark:border-[#ECCCD9] dark:bg-[#ECCCD9] dark:!text-[#141213]'
+                                : 'border-neutral-300 bg-white text-neutral-700 dark:border-[#3A3035] dark:bg-[#201B1E] dark:text-white'
+                            }`}
+                          >
+                            Cada Semana
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
